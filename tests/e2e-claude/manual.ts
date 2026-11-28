@@ -211,7 +211,7 @@ async function docked(w: World): Promise<Shot[]> {
       await t.waitFor(/Press 2 again, or Enter on Search, to type/);
       await sleep(500);
       await t.key('2');
-      await t.waitFor(/Tab leaves the field/);
+      await t.waitFor(/Tab leave the field/);
       await s.typeSlowly('zebrafish');
       await t.key('ENTER');
       await t.waitFor(/Entries 1/);
@@ -264,9 +264,10 @@ async function docked(w: World): Promise<Shot[]> {
       await t.enter(); // Delete again
       await t.waitFor(/Delete README\.md\?/);
       await sleep(600);
+      // As the manual says it asks: the ring on Keep it.
+      await s.still('confirm-delete');
       await s.tabTo(/^\[ Delete README\.md \]$/, true);
       await sleep(500);
-      await s.still('confirm-delete');
       await t.enter();
       await t.waitFor(/✓ deleted README\.md/);
       await sleep(1_200);

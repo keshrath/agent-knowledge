@@ -1,9 +1,15 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
 import { RELATIONSHIP_TYPES } from './knowledge/graph.js';
 import { getVersion } from './version.js';
 import { toolHandlers, validateArgs, err, SCOPES } from './tool-handlers.js';
 import { CATEGORIES } from './knowledge/store.js';
+import { WIDGET_META, WIDGET_MIME, WIDGET_URI, widgetHtml } from './widget.js';
 
 // ── Tool definitions ─────────────────────────────────────────────────────────
 // All six tools are exposed to the LLM. An earlier draft (dropped pre-release)
@@ -13,6 +19,7 @@ import { CATEGORIES } from './knowledge/store.js';
 // filter at the MCP client layer, not inside the server.
 
 const KNOWLEDGE_TOOL = {
+  _meta: WIDGET_META,
   name: 'knowledge',
   description:
     'Knowledge base CRUD, sync, and session-start hydration. Actions: ' +
@@ -76,6 +83,7 @@ const KNOWLEDGE_TOOL = {
 };
 
 const KNOWLEDGE_SEARCH_TOOL = {
+  _meta: WIDGET_META,
   name: 'knowledge_search',
   description:
     'Search across sessions AND knowledge entries. ' +
@@ -153,6 +161,7 @@ const KNOWLEDGE_SEARCH_TOOL = {
 };
 
 const KNOWLEDGE_SESSION_TOOL = {
+  _meta: WIDGET_META,
   name: 'knowledge_session',
   description:
     'Session operations: list sessions, get a full conversation, or get a summary. ' +
@@ -434,12 +443,22 @@ export const TOOLS = [
 export function createServer(): Server {
   const server = new Server(
     { name: 'agent-knowledge', version: getVersion() },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {}, resources: {} } },
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...TOOLS],
   }));
+
+  // The MCP Apps widget that knowledge, knowledge_search and knowledge_session point at.
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: [{ uri: WIDGET_URI, name: 'agent-knowledge', mimeType: WIDGET_MIME }],
+  }));
+  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    if (request.params.uri !== WIDGET_URI)
+      throw new Error(`Unknown resource: ${request.params.uri}`);
+    return { contents: [{ uri: WIDGET_URI, mimeType: WIDGET_MIME, text: widgetHtml() }] };
+  });
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args = {} } = request.params;

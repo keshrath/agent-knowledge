@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.0 (2026-11-27) — a web dashboard and an MCP Apps view for every other host
+
+- **A web dashboard** at `http://127.0.0.1:3423/` (`npx agent-knowledge dashboard [--no-open]`, served by the REST holder, or by the command itself when no MCP process runs) for Codex, Cursor, OpenCode or any browser: Browse with category counts and Find, an entry reader (safe Markdown, facts, tags, links both ways as a graph and a list, delete with confirm), Search over entries and sessions, Sessions with summaries, Health (tiles, charts per category and per week, git, Sync now, link analysis). Live by polling; light and dark; phone width. Strict CSP, no HTML strings: Markdown is parsed to nodes, raw HTML shows as text, only http(s), mailto and entry links stay links.
+- **An MCP Apps view** (`ui://agent-knowledge/app.html`) on `knowledge`, `knowledge_search` and `knowledge_session`: Claude Desktop, claude.ai and VS Code draw entries, search hits and sessions with the dashboard's views.
+- **A calmer /knowledge pane in the terminal**: a head with the counts and Open in browser, one line of keys, rows with a category dot and the age at the right, an entry page with its facts on one line and a rule above the body, Health as bars and a 12-week line. The desktop side column sits beside the view from 72 columns, and its charts follow light and dark.
+- `/api/overview` reports `dashboard_url`. The request guard admits the server's own Origin for the dashboard's reads, entry delete and sync, and nothing else.
+- **Fixed:** a knowledge folder without a git repository of its own, inside another repository (a dotfiles home), no longer has its writes, deletes and syncs stage, commit and push that outer repository: git looks for a repository in the knowledge folder alone.
+
 ## 3.1.0 (2026-11-21) — the /knowledge pane in the desktop app
 
 ### Added

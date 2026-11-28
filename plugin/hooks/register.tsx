@@ -31,6 +31,7 @@ import {
   ENTRY_HITS,
   eventWords,
   drawable,
+  dashboardOf,
   sessionRows,
   isField,
   pinView,
@@ -50,6 +51,7 @@ import {
   plural,
   refreshKey,
   rowKey,
+  terminalEl,
   type Actions,
 } from './view';
 
@@ -157,6 +159,7 @@ const DOWN = {
   sessions: 0,
   vectors: 0,
   provider: null,
+  dashboard: null,
   events: [],
 };
 
@@ -187,6 +190,7 @@ async function poll($: EngineInterface, waitMs = 5_000): Promise<AgentKnowledgeO
         (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')),
       ),
       hasGit: Boolean(o.has_git),
+      dashboard: typeof o.dashboard_url === 'string' ? dashboardOf(o.dashboard_url) : null,
       events: arr(o.events).map((e) => ({
         id: Number(e.id),
         kind: String(e.kind ?? ''),
@@ -313,8 +317,8 @@ function ingestText(f: AgentKnowledgeIngest | null): string | null {
  */
 function ingestToast(f: AgentKnowledgeIngest | null): string | null {
   if (f?.state === 'never')
-    return `Not ingested: ${f.project} (/knowledge-ingest puts its code in the knowledge base)`;
-  if (f?.state === 'stale') return `Ingest behind: ${f.project}, ${f.files} files changed since`;
+    return `${f.project} is not ingested yet: /knowledge-ingest adds its code to the knowledge base`;
+  if (f?.state === 'stale') return `${f.project}: ${f.files} files changed since the last ingest`;
   return null;
 }
 
@@ -719,7 +723,6 @@ async function loadPage($: EngineInterface, path: string) {
     ...entry({ ...meta, access_count: e.access_count, maturity: e.maturity }),
     path,
     author: text(meta.author),
-    lastRead: text(e.last_accessed),
     body: pageBody(String(e.content ?? ''), String(meta.title ?? '')),
     session: snapshotOf(String(e.content ?? ''), e.session_on_machine !== false),
     links: arr(links)
@@ -735,6 +738,9 @@ async function loadPage($: EngineInterface, path: string) {
       )
       .filter((l, i, all) => all.findIndex((x) => x.path === l.path && x.rel === l.rel) === i),
   };
+  // A poll's reload of the page left meanwhile would take the place of the one opened since,
+  // which then waits as "loading…" for good: only the page the route shows is written.
+  if ((await read($, route)).entry !== path) return;
   await update($, page, () => next);
 }
 
@@ -1680,8 +1686,7 @@ export const register: Register = (on) => {
     drawnVersion = Math.max(drawnVersion, seen);
     return (
       <Pane
-        // The terminal draws no Svg: the charts are left out there, the rest drawn the same.
-        el={e.surface === 'terminal' ? { ...el, Svg: undefined } : el}
+        el={e.surface === 'terminal' ? terminalEl(el) : el}
         overview={o}
         route={r}
         category={c}

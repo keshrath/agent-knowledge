@@ -1,7 +1,8 @@
 // Trees for the /knowledge pane. Pure: state in, elements out; the actions come from
-// register.tsx. Laid out for the docked sidebar first (about 38 to 70 columns): a
-// one-line tab bar, one status line, two-line rows, labels beside wrapping values,
-// summary lines that break between their parts. Wider panes only get more room.
+// register.tsx. The terminal's docked sidebar (about 38 to 70 columns): a head (name and
+// counts), the tab bar, one line of keys or the last outcome, a rule; rows of a dot in the
+// category's colour, the title and its age, its facts beneath. The desktop app: a head with
+// tiles, a side column, Svg charts. Wider panes only get more room.
 import type { Elements } from 'claude-code';
 
 import type {
@@ -22,7 +23,10 @@ import type {
 } from '../types';
 
 /** The elements the pane draws with; mobile has no `Input`. */
-export type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button' | 'Markdown' | 'Progress'> &
+export type El = Pick<
+  Elements['terminal'],
+  'Box' | 'Text' | 'Button' | 'Markdown' | 'Progress' | 'Link'
+> &
   Partial<Pick<Elements['terminal'], 'Input'>> &
   Partial<Pick<Elements['desktop'], 'Svg'>>;
 
@@ -60,6 +64,20 @@ const OK = 'success';
 const BAD = 'error';
 const WARN = 'warning';
 const ACCENT = 'suggestion';
+/** agent-knowledge's own colour: its name in the head, the activity chart. */
+const BRAND = 'merged';
+
+/** Each category's colour, a theme key: the row's dot, the category's button, its bar. */
+const CAT_TONE: Record<string, string> = {
+  projects: 'suggestion',
+  people: 'remember',
+  decisions: 'claude',
+  workflows: 'success',
+  notes: 'warning',
+};
+export const catTone = (c: string) => CAT_TONE[c] ?? 'inactive';
+/** The category a path is in: its folder, `other` for a file at the top. */
+const catOf = (path: string) => (path.includes('/') ? path.split('/')[0]! : 'other');
 
 /** Optional props are left out, never passed as undefined: a remote surface refuses undefined. */
 const color = (c: string | false | undefined) => (c ? { color: c } : {});
@@ -87,7 +105,45 @@ function charCols(ch: string): number {
 }
 
 /** Display width in terminal columns, which is what wraps a line; `length` counts UTF-16 units. */
-export const cols = (s: string) => [...s].reduce((n, ch) => n + charCols(ch), 0);
+export const cols = (s: string) => [...terminalText(s)].reduce((n, ch) => n + charCols(ch), 0);
+
+/**
+ * Text in the form every terminal draws as wide as Claude Code lays it out. An emoji sequence
+ * (a warning sign with its presentation selector, a thumb with a skin tone, a family joined, a
+ * keycap, a flag) is two columns to Claude Code but one, four or six to many terminals (xterm.js
+ * in VS Code, conhost): the row runs past the pane's border and every line under it is drawn
+ * askew. Without selectors, tones, joiners and keycap marks, and a flag as its two letters, each
+ * character is as wide to both.
+ */
+export const terminalText = (s: string) =>
+  s
+    .replace(/\u{FE0E}|\u{FE0F}|\u{20E3}|\p{Emoji_Modifier}/gu, '')
+    .replace(/(\p{Extended_Pictographic})\u{200D}/gu, '$1')
+    .replace(/\p{Regional_Indicator}/gu, (c) => String.fromCodePoint(c.codePointAt(0)! - 0x1f1a5));
+
+const tidyKids = (c: unknown): unknown =>
+  typeof c === 'string' ? terminalText(c) : Array.isArray(c) ? c.map(tidyKids) : c;
+
+/** An element whose text (its children, and the props named) is drawn as `terminalText`. */
+function tidy<C>(make: C, props: string[]): C {
+  return ((p: Record<string, unknown>) => {
+    const out: Record<string, unknown> = { ...p };
+    for (const k of props) if (typeof p[k] === 'string') out[k] = terminalText(p[k]);
+    if ('children' in p) out.children = tidyKids(p.children);
+    return (make as (p: unknown) => unknown)(out);
+  }) as C;
+}
+
+/** The terminal's elements: text as `terminalText`, no Svg (the terminal draws none). */
+export const terminalEl = (el: El): El => ({
+  ...el,
+  Text: tidy(el.Text, []),
+  Button: tidy(el.Button, ['label']),
+  Link: tidy(el.Link, ['label']),
+  Markdown: tidy(el.Markdown, ['text']),
+  Progress: tidy(el.Progress, ['label', 'valueText']),
+  Svg: undefined,
+});
 
 /** `s` cut to `n` columns with an ellipsis. */
 export function clip(s: string, n: number): string {
@@ -295,6 +351,16 @@ const ESCAPES =
 /** A C0 or C1 control but newline and tab. */
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+/**
+ * The web dashboard's address as a Link takes it ('' for none): the desktop app links only
+ * `https:` and `http://localhost`, so the loopback address the server names is written as
+ * localhost.
+ */
+export const dashboardOf = (url: string): string | null =>
+  url.trim() === ''
+    ? null
+    : url.trim().replace(/^http:\/\/(?:127\.0\.0\.1|\[::1\])(?=[:/]|$)/, 'http://localhost');
 
 /** A relationship in words: related_to → related to. */
 export const relWords = (rel: string) => rel.replace(/_/g, ' ');
@@ -547,18 +613,57 @@ const TABS: [AgentKnowledgeTab, string, string][] = [
   ['health', 'Health', '4'],
 ];
 
-/** The key hint under the tabs, longest first: the longest that fits the pane is drawn. */
-const KEYS = [
-  'Tab moves · Enter presses · ↑↓ scroll · Esc to the prompt',
-  'Tab moves · Enter presses · Esc to the prompt',
-  'Tab · Enter · Esc to the prompt',
+/** A key and what it does, as the hint line under the tabs names them. */
+type Key = [key: string, does: string];
+
+/** The key hints, longest first: the longest that fits the pane is drawn. */
+const KEYS: Key[][] = [
+  [
+    ['Tab', 'move'],
+    ['Enter', 'open'],
+    ['↑↓', 'scroll'],
+    ['Esc', 'back to the prompt'],
+  ],
+  [
+    ['Tab', 'move'],
+    ['Enter', 'open'],
+    ['Esc', 'prompt'],
+  ],
 ];
-const UNFOCUSED = ['ctrl+x tab to work this pane from the keyboard', 'ctrl+x tab: keyboard'];
+const UNFOCUSED: Key[][] = [[['ctrl+x tab', 'use the keyboard here']], [['ctrl+x tab', 'keys']]];
 /** In a text field the hotkeys type into it: the hint says how out instead. */
-const TYPING = ['Tab leaves the field · Esc to the prompt', 'Tab leaves · Esc to the prompt'];
+const TYPING: Key[][] = [
+  [
+    ['Enter', 'go'],
+    ['Tab', 'leave the field'],
+    ['Esc', 'prompt'],
+  ],
+  [
+    ['Tab', 'leave'],
+    ['Esc', 'prompt'],
+  ],
+];
+const keysText = (keys: Key[]) => keys.map(([k, d]) => `${k} ${d}`).join(' · ');
 
 export const fitting = (hints: string[], width: number) =>
   hints.find((hint) => cols(hint) <= width) ?? hints.at(-1)!;
+
+/** The hint line: each key in plain text, what it does dim. */
+function Keys({ el, hints, width }: { el: El; hints: Key[][]; width: number }) {
+  const { Text } = el;
+  const keys = hints.find((h) => cols(keysText(h)) <= width) ?? hints.at(-1)!;
+  return (
+    <Text wrap="truncate">
+      {keys.map(([k, d], i) => (
+        <Text key={`k:${i}`}>
+          {i > 0 ? <Text dimColor> · </Text> : null}
+          <Text bold>{k}</Text>
+          <Text dimColor> {d}</Text>
+        </Text>
+      ))}
+    </Text>
+  );
+}
 
 /**
  * An outcome's tone, by the mark it leads with: ✓ done, ✗ refused or failed, ! changed
@@ -601,9 +706,9 @@ export function layoutOf(surface: string, placement: string | undefined): Layout
 }
 
 /** The desktop's side column (the tabs and the categories), in cells. */
-const SIDE = 26;
+const SIDE = 24;
 /** Below this many columns the desktop stacks the side column above the view. */
-const SPLIT = 90;
+const SPLIT = 72;
 
 export function Pane(p: PaneProps) {
   if (p.layout === 'widget') return <Glance {...p} />;
@@ -650,18 +755,59 @@ export function Pane(p: PaneProps) {
   return (
     <Box flexDirection="column" gap={1} width={width}>
       <Box flexDirection="column">
+        <TermHead {...p} width={width} />
         <Nav {...p} isTyping={isTyping} isColumn={false} />
         {/* One status line under the tabs: the action in flight, else its outcome, else the
             keys. Only an outcome long enough to wrap (a refusal's reason) takes more. */}
         {status ?? (
-          <Text dimColor wrap="truncate">
-            {fitting(isTyping ? TYPING : p.isFocused ? KEYS : UNFOCUSED, width)}
-          </Text>
+          <Keys
+            el={p.el}
+            hints={isTyping ? TYPING : p.isFocused ? KEYS : UNFOCUSED}
+            width={width}
+          />
         )}
         <Text dimColor>{'─'.repeat(Math.max(1, width))}</Text>
       </Box>
       {body}
     </Box>
+  );
+}
+
+/**
+ * The terminal's head: the name, the way to the web dashboard when the server serves one,
+ * and the counts at the right (or why there are none).
+ */
+function TermHead(p: PaneProps & { width: number }) {
+  const { Box, Text } = p.el;
+  const { overview: o } = p;
+  const state = o.isUp ? headline(o) : o.old ? `old server ${o.old}` : 'offline';
+  // `Knowledge`, the link and the state, two columns apart: the longest label that fits.
+  const room = p.width - 13 - cols(state);
+  const label = ['Open in browser ↗', '↗ browser'].find((l) => cols(l) <= room);
+  return (
+    <Box columnGap={2}>
+      <Box flexGrow={1} columnGap={2}>
+        <Text bold color={BRAND}>
+          Knowledge
+        </Text>
+        {o.isUp && o.dashboard && label && <Dashboard el={p.el} href={o.dashboard} label={label} />}
+      </Box>
+      <Box flexShrink={1}>
+        <Text wrap="truncate" {...(o.isUp ? { dimColor: true } : { color: BAD })}>
+          {o.isUp ? state : `● ${state}`}
+        </Text>
+      </Box>
+    </Box>
+  );
+}
+
+/** The web dashboard, opened in the browser: a link, drawn only when the server names one. */
+function Dashboard({ el, href, label }: { el: El; href: string; label: string }) {
+  const { Text, Link } = el;
+  return (
+    <Text {...color(ACCENT)}>
+      <Link href={href} label={label} />
+    </Text>
   );
 }
 
@@ -694,7 +840,7 @@ function Nav(p: PaneProps & { isTyping: boolean; isColumn: boolean }) {
             onPress={() => on.go(tab)}
           >
             {isOn ? (
-              <Text bold underline {...color(isDesk && ACCENT)}>
+              <Text bold underline color={BRAND}>
                 {label}
               </Text>
             ) : (
@@ -733,13 +879,18 @@ function DeskHeader(p: PaneProps & { isTyping: boolean }) {
   return (
     <Box flexDirection="column" gap={1}>
       <Box columnGap={2} flexWrap="wrap" alignItems="center">
-        <Text bold>agent-knowledge</Text>
+        <Text bold color={BRAND}>
+          agent-knowledge
+        </Text>
         {o.isUp && <Text dimColor>v{o.version}</Text>}
         <Text color={o.isUp ? OK : BAD}>{o.isUp ? '● online' : '● offline'}</Text>
         {o.isUp && (
           <Text dimColor>{o.hasGit ? 'git: synced on every write' : 'git: no remote'}</Text>
         )}
         <Box flexGrow={1} />
+        {o.isUp && o.dashboard && (
+          <Dashboard el={p.el} href={o.dashboard} label="Open in browser ↗" />
+        )}
         <Button
           key={refreshKey(o.isUp, p.rev)}
           label="Refresh"
@@ -794,13 +945,8 @@ function Categories(p: PaneProps) {
             {...(isOn ? {} : { dimColor: true })}
             onPress={() => on.pickCategory(c)}
           >
-            {isOn ? (
-              <Text bold color={ACCENT}>
-                {catLabel(c)}
-              </Text>
-            ) : (
-              catLabel(c)
-            )}
+            <Text color={c === 'all' ? BRAND : catTone(c)}>● </Text>
+            {isOn ? <Text bold>{catLabel(c)}</Text> : catLabel(c)}
             <Text dimColor> {n}</Text>
           </Button>
         );
@@ -813,6 +959,7 @@ function Categories(p: PaneProps) {
 function Body(p: PaneProps & { width: number; isDesk: boolean; isSplit: boolean }) {
   const { overview: o, route, on, width } = p;
   const v = { el: p.el, on, auto: p.landing };
+  const isWide = isWideRow(width, p.isDesk);
   if (!o.isUp) return <Down el={p.el} o={o} />;
   if (route.entry !== null)
     return p.page?.path === route.entry ? (
@@ -857,6 +1004,7 @@ function Body(p: PaneProps & { width: number; isDesk: boolean; isSplit: boolean 
         shown={p.shown}
         rev={p.rev}
         width={width}
+        isWide={isWide}
         hasCategories={!p.isSplit}
       />
     );
@@ -870,6 +1018,7 @@ function Body(p: PaneProps & { width: number; isDesk: boolean; isSplit: boolean 
         draft={p.draft}
         isTyping={p.isFocused && isField(p.focused)}
         isDesk={p.isDesk}
+        isWide={isWide}
       />
     );
   if (route.tab === 'sessions')
@@ -882,6 +1031,7 @@ function Body(p: PaneProps & { width: number; isDesk: boolean; isSplit: boolean 
         expanded={p.expanded}
         shown={p.shown}
         width={width}
+        isWide={isWide}
       />
     );
   return (
@@ -893,6 +1043,7 @@ function Body(p: PaneProps & { width: number; isDesk: boolean; isSplit: boolean 
       ingest={p.ingest}
       width={width}
       isDesk={p.isDesk}
+      isWide={isWide}
     />
   );
 }
@@ -919,7 +1070,9 @@ function Glance(p: PaneProps) {
   return (
     <Box flexDirection="column" gap={1}>
       <Box columnGap={1}>
-        <Text bold>agent-knowledge</Text>
+        <Text bold color={BRAND}>
+          agent-knowledge
+        </Text>
         <Text color={OK}>●</Text>
       </Box>
       <Box columnGap={2} flexWrap="wrap">
@@ -960,8 +1113,10 @@ function Glance(p: PaneProps) {
   );
 }
 
-// Charts for the desktop's Svg: fixed mid-tone colours that read on light and dark alike
-// (an Svg is drawn as an image: it does not follow the theme).
+// Charts for the desktop's Svg. An Svg is drawn as an image, out of reach of the theme's keys:
+// the categories keep fixed mid-tone colours that read on light and dark alike, and the ink
+// (labels, lines) and the activity's colour follow the app's light or dark mode through the
+// image's own `prefers-color-scheme`, a mid-tone where a surface does not say.
 const CAT_COLORS: Record<string, string> = {
   projects: '#4e8fd6',
   people: '#9a6fd6',
@@ -972,6 +1127,12 @@ const CAT_COLORS: Record<string, string> = {
 const OTHER_COLOR = '#8a8f98';
 const INK = '#8a8f98';
 export const catColor = (c: string) => CAT_COLORS[c] ?? OTHER_COLOR;
+const ACCENT_HEX = '#7c3aed';
+const STYLE =
+  '<style>.ink{fill:#5b6170}.line{stroke:#5b6170}.acc{fill:#7c3aed}' +
+  '@media (prefers-color-scheme: dark){.ink{fill:#a3a9b5}.line{stroke:#a3a9b5}.acc{fill:#a78bfa}}</style>';
+const svg = (w: number, h: number, body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${STYLE}${body}</svg>`;
 const xml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const FONT = 'font-family="system-ui, sans-serif" font-size="11"';
@@ -987,13 +1148,13 @@ export function categoryChart(counts: Record<string, number>, cats: string[]): s
       const w = Math.max(2, Math.round(((W - 110) * n) / max));
       const y = i * ROW;
       return (
-        `<text x="0" y="${y + 13}" fill="${INK}" ${FONT}>${xml(c)}</text>` +
+        `<text x="0" y="${y + 13}" class="ink" fill="${INK}" ${FONT}>${xml(c)}</text>` +
         `<rect x="74" y="${y + 4}" width="${w}" height="12" rx="3" fill="${catColor(c)}"/>` +
-        `<text x="${78 + w}" y="${y + 14}" fill="${INK}" ${FONT}>${n}</text>`
+        `<text x="${78 + w}" y="${y + 14}" class="ink" fill="${INK}" ${FONT}>${n}</text>`
       );
     })
     .join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${cats.length * ROW}" viewBox="0 0 ${W} ${cats.length * ROW}">${bars}</svg>`;
+  return svg(W, cats.length * ROW, bars);
 }
 
 /** The categories as one stacked bar: the widget's glance. */
@@ -1012,7 +1173,7 @@ export function stripChart(counts: Record<string, number>, cats: string[]): stri
       return r;
     })
     .join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="8" viewBox="0 0 ${W} 8">${parts}</svg>`;
+  return svg(W, 8, parts);
 }
 
 /** Entries updated per week, the last `weeks` weeks, oldest left: the knowledge base's activity. */
@@ -1034,13 +1195,14 @@ export function activityChart(weeks: number[]): string {
   const bars = weeks
     .map((n, i) => {
       const h = Math.max(n ? 3 : 1, Math.round(((H - 18) * n) / max));
-      return `<rect x="${(i * bw + 2).toFixed(1)}" y="${H - 14 - h}" width="${(bw - 4).toFixed(1)}" height="${h}" rx="2" fill="${n ? '#4e8fd6' : INK}" opacity="${n ? 1 : 0.4}"><title>${n}</title></rect>`;
+      return `<rect x="${(i * bw + 2).toFixed(1)}" y="${H - 14 - h}" width="${(bw - 4).toFixed(1)}" height="${h}" rx="2" ${n ? `class="acc" fill="${ACCENT_HEX}"` : `class="ink" fill="${INK}" opacity="0.4"`}><title>${n}</title></rect>`;
     })
     .join('');
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${bars}` +
-    `<text x="0" y="${H - 2}" fill="${INK}" ${FONT}>${weeks.length} weeks ago</text>` +
-    `<text x="${W}" y="${H - 2}" fill="${INK}" ${FONT} text-anchor="end">this week</text></svg>`
+  return svg(
+    W,
+    H,
+    `${bars}<text x="0" y="${H - 2}" class="ink" fill="${INK}" ${FONT}>${weeks.length} weeks ago</text>` +
+      `<text x="${W}" y="${H - 2}" class="ink" fill="${INK}" ${FONT} text-anchor="end">this week</text>`,
   );
 }
 
@@ -1059,49 +1221,61 @@ export function neighbourGraph(page: AgentKnowledgePage): string {
       const y = cy + Math.sin(a) * 80;
       const fill = l.isMissing ? INK : catColor(l.path.split('/')[0] ?? '');
       return (
-        `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${INK}" stroke-opacity="0.6" ${l.direction === 'out' ? 'marker-end="url(#a)"' : 'marker-start="url(#b)"'}/>` +
+        `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="line" stroke="${INK}" stroke-opacity="0.6" ${l.direction === 'out' ? 'marker-end="url(#a)"' : 'marker-start="url(#b)"'}/>` +
         `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="${fill}"/>` +
-        `<text x="${x.toFixed(1)}" y="${(y + (y < cy ? -10 : 18)).toFixed(1)}" fill="${INK}" ${FONT} text-anchor="middle">${label(l.title)}</text>`
+        `<text x="${x.toFixed(1)}" y="${(y + (y < cy ? -10 : 18)).toFixed(1)}" class="ink" fill="${INK}" ${FONT} text-anchor="middle">${label(l.title)}</text>`
       );
     })
     .join('');
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
-    `<defs><marker id="a" viewBox="0 0 10 10" refX="16" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="${INK}"/></marker>` +
-    `<marker id="b" viewBox="0 0 10 10" refX="-6" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M10,0L0,5L10,10z" fill="${INK}"/></marker></defs>` +
-    nodes +
-    `<circle cx="${cx}" cy="${cy}" r="10" fill="${catColor(page.category)}"/>` +
-    `<text x="${cx}" y="${cy + 26}" fill="${INK}" ${FONT} font-weight="600" text-anchor="middle">${label(page.title)}</text></svg>`
+  return svg(
+    W,
+    H,
+    `<defs><marker id="a" viewBox="0 0 10 10" refX="16" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" class="ink" fill="${INK}"/></marker>` +
+      `<marker id="b" viewBox="0 0 10 10" refX="-6" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M10,0L0,5L10,10z" class="ink" fill="${INK}"/></marker></defs>` +
+      nodes +
+      `<circle cx="${cx}" cy="${cy}" r="10" fill="${catColor(page.category)}"/>` +
+      `<text x="${cx}" y="${cy + 26}" class="ink" fill="${INK}" ${FONT} font-weight="600" text-anchor="middle">${label(page.title)}</text>`,
   );
 }
 
-/**
- * A row: one Button cut to one line, then its facts beneath, then an optional dim line (an
- * excerpt, a preview).
- */
-/** From this many columns a row is one line: title, then its facts at the right. */
+/** From this many columns a terminal row is one line: title, then its facts at the right. */
 const WIDE_ROW = 80;
+/** The desktop's text is proportional, narrower than its columns count: one line sooner. */
+const DESK_WIDE_ROW = 56;
+export const isWideRow = (width: number, isDesk: boolean) =>
+  width >= (isDesk ? DESK_WIDE_ROW : WIDE_ROW);
 
+/**
+ * A row: a dot in its category's colour (`tone`), the title as one Button cut to one line,
+ * `aside` (its age) at the right; its facts beneath, or beside the title on a wide view; then
+ * an optional dim line (an excerpt, a preview).
+ */
 function Row({
   el,
   auto,
   k,
   title,
+  tone,
+  aside,
   facts,
   extra,
   width,
+  isWide,
   onPress,
 }: Omit<ViewProps, 'on'> & {
   k: string;
   title: string;
+  tone?: string;
+  aside?: string;
   facts: (Part | false | null | undefined | '')[];
   extra?: string;
   width: number;
+  isWide: boolean;
   onPress: () => void;
 }) {
   const { Box, Text, Button } = el;
-  // A wide view reads as a table: the title left, its facts right on the same line.
-  const isWide = width >= WIDE_ROW;
+  const lead = tone ? 2 : 0;
+  const right = aside ? cols(aside) + 1 : 0;
   const shown = fitParts(
     facts.filter((f): f is Part => Boolean(f)),
     isWide ? Math.floor(width * 0.45) : Math.max(10, width - 2),
@@ -1120,23 +1294,31 @@ function Row({
       )}
     </Text>
   );
-  const used = shown.reduce((n, f, i) => n + cols(partText(f)) + (i ? 3 : 0), 0);
+  const used = isWide ? shown.reduce((n, f, i) => n + cols(partText(f)) + (i ? 3 : 0), 0) + 2 : 0;
   return (
     <Box flexDirection="column">
-      {isWide ? (
-        <Box columnGap={2}>
-          <Box flexGrow={1} flexShrink={1}>
-            <Button key={k} {...af(auto, k)} plain onPress={onPress}>
-              {clip(oneLine(title), Math.max(10, width - used - 2))}
-            </Button>
+      <Box>
+        {tone ? (
+          <Box flexShrink={0} width={lead}>
+            <Text color={tone}>●</Text>
           </Box>
-          {shown.length > 0 && <Box flexShrink={0}>{factsText}</Box>}
+        ) : null}
+        <Box flexGrow={1} flexShrink={1}>
+          <Button key={k} {...af(auto, k)} plain onPress={onPress}>
+            {clip(oneLine(title), Math.max(8, width - lead - right - used))}
+          </Button>
         </Box>
-      ) : (
-        <Button key={k} {...af(auto, k)} plain onPress={onPress}>
-          {clip(oneLine(title), Math.max(10, width))}
-        </Button>
-      )}
+        {isWide && shown.length > 0 && (
+          <Box flexShrink={0} marginLeft={2}>
+            {factsText}
+          </Box>
+        )}
+        {aside ? (
+          <Box flexShrink={0} marginLeft={1}>
+            <Text dimColor>{aside}</Text>
+          </Box>
+        ) : null}
+      </Box>
       {!isWide && shown.length > 0 && <Box paddingLeft={2}>{factsText}</Box>}
       {extra ? (
         <Box paddingLeft={2}>
@@ -1158,7 +1340,6 @@ function entryFacts(e: AgentKnowledgeEntry, withCategory: boolean, filter: strin
     ...(withCategory ? [catLabel(e.category)] : []),
     ...(e.isEvergreen ? [{ text: 'evergreen', color: ACCENT }] : []),
     ...(e.maturity !== 'candidate' ? [e.maturity] : []),
-    ...(e.updated ? [ago(e.updated)] : []),
     ...tags.map((t) => (isHit(t) ? { text: `#${t}`, color: ACCENT } : `#${t}`)),
   ];
 }
@@ -1177,8 +1358,11 @@ function Browse({
   shown,
   rev,
   width,
+  isWide,
   hasCategories,
 }: ViewProps & {
+  /** Rows on one line (`isWideRow`). */
+  isWide: boolean;
   /** Draws the category bar: the wide desktop has them in its side column instead. */
   hasCategories: boolean;
   o: AgentKnowledgeOverview;
@@ -1249,12 +1433,13 @@ function Browse({
                 onPress={() => on.pickCategory(c)}
               >
                 {c === category ? (
-                  <Text bold underline>
-                    {catLabel(c)} {n}
+                  <Text bold underline color={c === 'all' ? BRAND : catTone(c)}>
+                    {catLabel(c)}
                   </Text>
                 ) : (
-                  `${catLabel(c)} ${n}`
+                  catLabel(c)
                 )}
+                <Text dimColor> {n}</Text>
               </Button>
             );
           })}
@@ -1308,8 +1493,11 @@ function Browse({
               auto={auto}
               k={rowKey(category, e.path)}
               title={e.title}
+              tone={catTone(e.category)}
+              aside={e.updated ? ago(e.updated) : ''}
               facts={entryFacts(e, category === 'all', filter)}
               width={width}
+              isWide={isWide}
               onPress={() => on.open(e.path)}
             />
           ))}
@@ -1339,7 +1527,9 @@ function Search({
   draft,
   isTyping,
   isDesk,
+  isWide,
 }: ViewProps & {
+  isWide: boolean;
   /** The desktop: a click puts the caret in the field, no hint about keys. */
   isDesk: boolean;
   search: AgentKnowledgeSearch | null;
@@ -1378,9 +1568,11 @@ function Search({
               auto={auto}
               k={hitKey(rev, hit, i + offset)}
               title={hit.title}
-              facts={[catLabel(hit.category)]}
+              tone={catTone(hit.category)}
+              facts={isWide ? [catLabel(hit.category)] : []}
               extra={hit.excerpt}
               width={width}
+              isWide={isWide}
               onPress={() => on.open(hit.path)}
             />
           ) : (
@@ -1393,6 +1585,7 @@ function Search({
               facts={[hit.when ? time(hit.when) : '', ROLE[hit.role]]}
               extra={hit.excerpt}
               width={width}
+              isWide={isWide}
               onPress={() => on.openSession(hit.id, hit.project)}
             />
           ),
@@ -1416,7 +1609,10 @@ function Search({
         <Text dimColor>Searching needs a surface with text fields.</Text>
       )}
       {!isTyping && !isDesk && (
-        <Text {...color(ACCENT)}>Press 2 again, or Enter on Search, to type a search.</Text>
+        // The way in, until there are hits: then they are what the eye goes to.
+        <Text {...(search ? { dimColor: true } : color(ACCENT))}>
+          Press 2 again, or Enter on Search, to type a search.
+        </Text>
       )}
       {!search ? (
         <Text dimColor>
@@ -1468,7 +1664,9 @@ function Sessions({
   expanded,
   shown,
   width,
+  isWide,
 }: ViewProps & {
+  isWide: boolean;
   sessions: AgentKnowledgeSessionRow[] | null;
   /** The sessions there are in all: past the ones loaded, `more` loads the next. */
   total: number;
@@ -1500,9 +1698,11 @@ function Sessions({
           auto={auto}
           k={`sess:${s.id}`}
           title={s.id === current ? `${s.name} (this session)` : s.name}
-          facts={[s.start !== 'unknown' && time(s.start), duration(s.start, s.end), s.branch]}
+          aside={duration(s.start, s.end)}
+          facts={[s.start !== 'unknown' && time(s.start), s.branch]}
           extra={s.preview || 'nothing asked'}
           width={width}
+          isWide={isWide}
           onPress={() => on.openSession(s.id, s.project)}
         />
       ))}
@@ -1809,23 +2009,38 @@ function EntryPage({
           {...af(auto, 'back')}
           onPress={on.back}
         />
-        <Text bold wrap="wrap">
-          {page.title}
-        </Text>
-        <Text dimColor wrap="wrap">
-          {page.path}
-        </Text>
-        <Parts
-          el={el}
-          width={width}
-          parts={[
-            catLabel(page.category),
-            page.isEvergreen && { text: 'evergreen', color: ACCENT },
-            page.maturity !== 'candidate' && page.maturity,
-            page.reads > 0 && plural(page.reads, 'read'),
-            page.updated && `updated ${when(page.updated)}`,
-          ]}
-        />
+        <Box>
+          <Box flexShrink={0} width={2}>
+            <Text color={catTone(page.category)}>●</Text>
+          </Box>
+          <Box flexShrink={1}>
+            <Text bold wrap="wrap">
+              {page.title}
+            </Text>
+          </Box>
+        </Box>
+        <Box paddingLeft={2} flexDirection="column">
+          <Text dimColor wrap="wrap">
+            {page.path}
+          </Text>
+          <Parts
+            el={el}
+            width={width - 2}
+            parts={[
+              catLabel(page.category),
+              page.isEvergreen && { text: 'evergreen', color: ACCENT },
+              page.maturity !== 'candidate' && page.maturity,
+              page.reads > 0 && plural(page.reads, 'read'),
+              page.updated && `updated ${when(page.updated)}`,
+              page.author && `by ${page.author}`,
+            ]}
+          />
+          {page.tags.length > 0 && (
+            <Text wrap="wrap" {...color(ACCENT)}>
+              {page.tags.map((t) => `#${t}`).join(' ')}
+            </Text>
+          )}
+        </Box>
       </Box>
 
       {page.session && (
@@ -1864,26 +2079,6 @@ function EntryPage({
             <Text dimColor wrap="wrap">
               The session's transcript is not on this machine: the snapshot is what is kept of it.
             </Text>
-          )}
-        </Box>
-      )}
-
-      {(page.tags.length > 0 || page.author || page.lastRead) && (
-        <Box flexDirection="column">
-          {page.tags.length > 0 && (
-            <Fact el={el} label="Tags">
-              <Text wrap="wrap">{page.tags.join(', ')}</Text>
-            </Fact>
-          )}
-          {page.author && (
-            <Fact el={el} label="Author">
-              <Text wrap="wrap">{page.author}</Text>
-            </Fact>
-          )}
-          {page.lastRead && (
-            <Fact el={el} label="Last read">
-              <Text wrap="wrap">{when(page.lastRead)}</Text>
-            </Fact>
           )}
         </Box>
       )}
@@ -1929,6 +2124,7 @@ function EntryPage({
       )}
 
       <Box flexDirection="column">
+        {!isDesk && <Text dimColor>{'─'.repeat(Math.max(1, width))}</Text>}
         {page.body.trim() === '' ? (
           <Text dimColor>No text.</Text>
         ) : isDesk ? (
@@ -2096,7 +2292,9 @@ function Health({
   width,
   list,
   isDesk,
+  isWide,
 }: ViewProps & {
+  isWide: boolean;
   o: AgentKnowledgeOverview;
   list: AgentKnowledgeEntry[] | null;
   analysis: AgentKnowledgeAnalysis | null;
@@ -2109,7 +2307,10 @@ function Health({
   const weeks = list && activityWeeks(list, new Date());
   return (
     <Box flexDirection="column" gap={1}>
-      {isDesk && Svg && cats.length > 0 && (
+      {cats.length > 0 && !Svg && (
+        <TextCharts el={el} o={o} cats={cats} weeks={weeks} width={width} />
+      )}
+      {cats.length > 0 && Svg && (
         <Box columnGap={4} rowGap={1} flexWrap="wrap">
           <Box flexDirection="column">
             <Heading el={el} title="By category" aside="entries" />
@@ -2131,14 +2332,7 @@ function Health({
       )}
       <Box flexDirection="column">
         <Fact el={el} label="Entries">
-          <Parts
-            el={el}
-            width={width - LABEL - 1}
-            parts={[
-              { text: String(o.entries), bold: true },
-              ...cats.map((c) => `${catLabel(c)} ${o.categories[c]}`),
-            ]}
-          />
+          <Text bold>{o.entries}</Text>
         </Fact>
         {o.snapshots > 0 && (
           <Fact el={el} label="Snapshots">
@@ -2169,6 +2363,11 @@ function Health({
         <Fact el={el} label="Server">
           <Text>{o.version}</Text>
         </Fact>
+        {o.dashboard && (
+          <Fact el={el} label="Dashboard">
+            <Dashboard el={el} href={o.dashboard} label={o.dashboard} />
+          </Fact>
+        )}
         {ingest && (
           <Fact el={el} label="Ingest">
             <Text wrap="wrap" {...color(ingest.state !== 'current' && WARN)}>
@@ -2196,8 +2395,70 @@ function Health({
         (o.entries === 0 ? (
           <Text dimColor>No entries to analyze.</Text>
         ) : (
-          <Analysis el={el} on={on} auto={auto} a={analysis} width={width} />
+          <Analysis el={el} on={on} auto={auto} a={analysis} width={width} isWide={isWide} />
         ))}
+    </Box>
+  );
+}
+
+/** A bar of `n` against `max` in `width` cells, to half a cell: the terminal's chart. */
+export function bar(n: number, max: number, width: number): string {
+  const halves = Math.round((n / Math.max(1, max)) * width * 2);
+  return '━'.repeat(Math.floor(halves / 2)) + (halves % 2 || (n > 0 && halves === 0) ? '╸' : '');
+}
+
+/** A week's column in the activity line: eight heights, a flat dim one for none. */
+export const spark = (n: number, max: number) =>
+  n === 0 ? '▁' : '▂▃▄▅▆▇█'[Math.min(6, Math.ceil((n / Math.max(1, max)) * 7) - 1)]!;
+
+/** Health's charts where there is no Svg (the terminal): bars per category, the weeks' line. */
+function TextCharts({
+  el,
+  o,
+  cats,
+  weeks,
+  width,
+}: {
+  el: El;
+  o: AgentKnowledgeOverview;
+  cats: string[];
+  weeks: number[] | null;
+  width: number;
+}) {
+  const { Box, Text } = el;
+  const label = Math.max(LABEL, ...cats.map((c) => cols(catLabel(c))));
+  const max = Math.max(...cats.map((c) => o.categories[c] ?? 0));
+  const barWidth = Math.max(4, Math.min(30, width - label - String(max).length - 3));
+  const most = weeks ? Math.max(1, ...weeks) : 1;
+  return (
+    <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column">
+        <Heading el={el} title="By category" aside="entries" />
+        {cats.map((c) => (
+          <Text key={`bar:${c}`} wrap="truncate">
+            {catLabel(c).padEnd(label)}{' '}
+            <Text color={catTone(c)}>{bar(o.categories[c] ?? 0, max, barWidth)}</Text>
+            <Text dimColor> {o.categories[c] ?? 0}</Text>
+          </Text>
+        ))}
+      </Box>
+      {weeks && (
+        <Box flexDirection="column">
+          <Heading
+            el={el}
+            title="Activity"
+            aside={`entries updated, the last ${weeks.length} weeks`}
+          />
+          <Text wrap="truncate">
+            {weeks.map((n, i) => (
+              <Text key={`wk:${i}`} {...(n ? { color: BRAND } : { dimColor: true })}>
+                {spark(n, most).repeat(2)}
+              </Text>
+            ))}
+            <Text dimColor> {weeks.at(-1)} this week</Text>
+          </Text>
+        </Box>
+      )}
     </Box>
   );
 }
@@ -2208,9 +2469,11 @@ function Analysis({
   auto,
   a,
   width,
+  isWide,
 }: ViewProps & {
   a: AgentKnowledgeAnalysis;
   width: number;
+  isWide: boolean;
 }) {
   const { Box, Text, Button } = el;
   return (
@@ -2225,8 +2488,10 @@ function Analysis({
             auto={auto}
             k={`hub:${hub.path}`}
             title={hub.title}
+            tone={catTone(catOf(hub.path))}
             facts={[plural(hub.edges, 'link')]}
             width={width}
+            isWide={isWide}
             onPress={() => on.open(hub.path)}
           />
         ))}
@@ -2250,8 +2515,10 @@ function Analysis({
             auto={auto}
             k={`sparse:${x.path}`}
             title={x.title}
+            tone={catTone(catOf(x.path))}
             facts={[x.edges ? plural(x.edges, 'link') : 'no links']}
             width={width}
+            isWide={isWide}
             onPress={() => on.open(x.path)}
           />
         ))}

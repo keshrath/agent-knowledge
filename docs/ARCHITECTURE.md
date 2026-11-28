@@ -410,7 +410,7 @@ Levenshtein edit distance with two-row DP (O(n\*m) time, O(m) space). Fuzzy matc
 
 ### rest-server.ts
 
-One process serves the REST API: the first MCP process to bind `127.0.0.1:AGENT_KNOWLEDGE_PORT` (default 3423). The others retry every 5 s (`serveRestWhenFree`), so one of them takes over when the serving session exits; the holder also starts the background session indexer. There is no web UI and no WebSocket (removed in 2.0); the `/knowledge` pane in `plugin/` polls the routes.
+One process serves the REST API: the first MCP process to bind `127.0.0.1:AGENT_KNOWLEDGE_PORT` (default 3423). The others retry every 5 s (`serveRestWhenFree`), so one of them takes over when the serving session exits; the holder also starts the background session indexer. It also serves the web dashboard at `/` (built into `dist/web`, see [DASHBOARD.md](DASHBOARD.md)); there is no WebSocket: the `/knowledge` pane in `plugin/` and the dashboard poll the routes.
 
 - **Guard** (`transport/guard.ts`, every request): `Host` must be a loopback name with the port (defeats DNS rebinding), any `Origin` is refused (no browser is a caller), a body on POST/PUT/PATCH/DELETE must be `application/json`. No CORS headers.
 - **Routes** (`transport/rest.ts`): health, overview, entry list/read/links/delete/write/sync, search, analysis, sessions list/search/summary, events. `POST /api/knowledge` runs the full write pipeline (git pull, write, embed, auto-link, git push).

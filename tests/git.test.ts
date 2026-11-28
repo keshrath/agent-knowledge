@@ -187,3 +187,32 @@ describe('gitSync', () => {
     expect(result.push.success).toBe(false);
   });
 });
+
+describe('a local-only knowledge folder inside another repository', () => {
+  let outer: string;
+
+  beforeEach(() => {
+    outer = makeTmpGitRepo();
+  });
+
+  afterEach(() => {
+    cleanup(outer);
+  });
+
+  it('is no repository: a sync stages, commits and pushes nothing of the one around it', async () => {
+    const kb = path.join(outer, 'agent-knowledge');
+    await ensureRepo(kb);
+    fs.writeFileSync(path.join(kb, 'notes', 'n.md'), 'note');
+    fs.writeFileSync(path.join(outer, 'README.md'), '# changed\n');
+    fs.writeFileSync(path.join(outer, 'secret.txt'), 'token');
+
+    const result = await gitSync(kb);
+
+    expect(result.push.success).toBe(false);
+    expect(result.push.message).toMatch(/not a git repository/i);
+    const log = execSync('git log --oneline', { cwd: outer, stdio: 'pipe' }).toString();
+    expect(log.trim().split('\n')).toHaveLength(1);
+    const staged = execSync('git diff --cached --name-only', { cwd: outer, stdio: 'pipe' });
+    expect(staged.toString().trim()).toBe('');
+  });
+});

@@ -184,7 +184,7 @@ claude plugin marketplace add keshrath/agent-knowledge
 claude plugin install agent-knowledge@agent-knowledge
 ```
 
-The pane reads the local REST API (section 6). There is no web dashboard: it was removed in 2.0.
+The pane reads the local REST API (section 6). When the server also serves its web dashboard (it names it as `dashboard_url` in `GET /api/overview`), the pane links to it: **Open in browser ↗** in the pane's head (`↗ browser` on a narrow terminal), and its address under Health.
 
 Every picture below is from a recorded session in the real Claude Code CLI against a scratch knowledge base (`npm run manual:record`).
 
@@ -214,7 +214,7 @@ The command's reply goes to the model too, so it says something only when someth
 | `Esc`               | give the keyboard back to the prompt                                |
 | `ctrl+x tab`        | take it again; the ring is where you left it                        |
 
-The line under the tabs says what the keys do. In a text field (Find, Search) the digits and `r` type into the field; the tab bar drops their numbers and the line says `Tab leaves the field`. With the mouse (fullscreen layout), a click presses a tab, a row or a button.
+The pane's head names it (**Knowledge**) with the counts at the right (`8 entries · 2 sessions`, or `● offline`). Under the tabs one line names each key and what it does: `Tab move · Enter open · ↑↓ scroll · Esc back to the prompt`, or `ctrl+x tab use the keyboard here` while the prompt has the keys. In a text field (Find, Search) the digits and `r` type into the field; the tab bar drops their numbers and the line says `Enter go · Tab leave the field · Esc prompt`. With the mouse (fullscreen layout), a click presses a tab, a row or a button.
 
 The same line shows what an action is doing (`searching "zebrafish"…`) and how it went (`✓ synced with the remote`, `✗ sync failed: …`), and clears itself after a few seconds.
 
@@ -222,7 +222,7 @@ The same line shows what an action is doing (`searching "zebrafish"…`) and how
 
 ![Browse](images/manual/browse.png)
 
-Every entry, newest first. Under each title: its category, `evergreen` for entries kept from decay, its maturity once it is past `candidate` (`established`, `proven`), its first tags and how long ago it was updated. Files at the top of the knowledge folder are under `other`; the session snapshots are their own category, `snapshots`, last in the bar and not in `all`. An entry another session writes or deletes shows on the next poll, without a key; the ring stays on the row it held, and while the pane has the keyboard the rows keep their order (a new one comes at the end). An empty knowledge base offers the next step: **Ingest &lt;project&gt; ›** puts `/knowledge-ingest <folder>` in the prompt for you to run.
+Every entry, newest first. A row is a dot in its category's colour (the same colours as the category bar and Health's bars), the title and how long ago it was updated at the right; under it the category, `evergreen` for entries kept from decay, its maturity once it is past `candidate` (`established`, `proven`) and its first tags. Files at the top of the knowledge folder are under `other`; the session snapshots are their own category, `snapshots`, last in the bar and not in `all`. An entry another session writes or deletes shows on the next poll, without a key; the ring stays on the row it held, and while the pane has the keyboard the rows keep their order (a new one comes at the end). An empty knowledge base offers the next step: **Ingest &lt;project&gt; ›** puts `/knowledge-ingest <folder>` in the prompt for you to run.
 
 ![Browse, the whole screen](images/manual/browse-full.png)
 
@@ -230,7 +230,7 @@ The category bar narrows the list; the counts are the knowledge base's.
 
 ![A category](images/manual/category.gif)
 
-**Find** narrows by title, path or tag; a row found by a tag says `tag <name>`, and the list is headed **Matches** (`Matches in notes` with a category picked). When nothing matches, the ring is on **Clear the filter**.
+**Find** narrows by title, path or tag (every word you type); a tag that matches comes first in the row, in the accent colour, and the list is headed **Matches** (`Matches in notes` with a category picked). When nothing matches, the ring is on **Clear the filter**.
 
 ![Find](images/manual/find.png)
 
@@ -242,11 +242,11 @@ A long list comes 25 rows at a time: `▸ 25 more` adds the next page and puts t
 
 ![An entry](images/manual/entry.png)
 
-Its title, path, category, maturity, how often agents read it and when it was updated; its tags, author and when an agent last read it (reads from the pane do not count). **Links** are its graph edges both ways: `→` it points at another entry, `←` another points at it, with the relation (`depends on`, `related to`, …) and where the link came from when it was not made by hand (`auto-link`). `Enter` on a link opens that entry; `‹` goes back the way you came, with the ring on the link you followed. Dates read as the rows read them up to a week (`2d ago`), then as the date.
+Its title with its category's dot; under it the path, then the category, maturity, how often agents read it (reads from the pane do not count), when it was updated and who wrote it, then its tags (`#release #pane`). **Links** are its graph edges both ways: `→` it points at another entry, `←` another points at it, with the relation (`depends on`, `related to`, …) and where the link came from when it was not made by hand (`auto-link`). `Enter` on a link opens that entry; `‹` goes back the way you came, with the ring on the link you followed. Dates read as the rows read them up to a week (`2d ago`), then as the date.
 
 ![Following a link and back](images/manual/entry.gif)
 
-The body is drawn as Markdown, without its frontmatter (those are the facts above) and without a first heading that only repeats the title. Code is drawn apart, a dim `│` before each line: a long command that wraps continues indented, with no bar, so it never reads as a second one. Links in the text are listed with the links (`→ mentions`); a table too wide for the pane reads a row a line, each value with its header (`Owner: alice`). A long body folds after 30 lines: `▸ Show all n lines`. The page follows its file: an edit from another session shows on the next poll, said (`! notes/x.md changed elsewhere`), and an entry deleted elsewhere takes you back to the list (`! notes/x.md was deleted elsewhere`).
+The body comes under a rule, drawn as Markdown (headings, lists, emphasis), without its frontmatter (those are the facts above) and without a first heading that only repeats the title. Code is drawn apart, a dim `│` before each line: a long command that wraps continues indented, with no bar, so it never reads as a second one. Links in the text are listed with the links (`→ mentions`); a table too wide for the pane reads a row a line, each value with its header (`Owner: alice`). A long body folds after 30 lines: `▸ Show all n lines`. The page follows its file: an edit from another session shows on the next poll, said (`! notes/x.md changed elsewhere`), and an entry deleted elsewhere takes you back to the list (`! notes/x.md was deleted elsewhere`).
 
 ![Folding a long body](images/manual/fold.gif)
 
@@ -260,13 +260,13 @@ The body is drawn as Markdown, without its frontmatter (those are the facts abov
 
 ![Search](images/manual/search.png)
 
-Search finds words, and close spellings, in every entry and in past sessions (Claude Code, Cursor, OpenCode). Best matches first: **Entries** with their category and a line of the text around the match, then **In past sessions** with the project, when, whether you asked it or the agent answered, and the line. An excerpt is the entry's text without its headings and code blocks, paragraphs, list items and table rows joined with `·`. The ring lands on the best hit; `Enter` opens it. `2` again (or `Enter` on the tab) puts the ring in the field with the last search's words, to edit. With no hit the page says so: a search typed in the field keeps the ring there to try again, and one run as `/knowledge <words>` leaves the ring on a button, so the next command you type runs as a command.
+Search finds words, and close spellings, in every entry and in past sessions (Claude Code, Cursor, OpenCode). Best matches first: **Entries**, each with its category's dot and a line of the text around the match, then **In past sessions** with the project, when, whether you asked it or the agent answered, and the line. An excerpt is the entry's text without its headings and code blocks, paragraphs, list items and table rows joined with `·`. The ring lands on the best hit; `Enter` opens it. `2` again (or `Enter` on the tab) puts the ring in the field with the last search's words, to edit. With no hit the page says so: a search typed in the field keeps the ring there to try again, and one run as `/knowledge <words>` leaves the ring on a button, so the next command you type runs as a command.
 
 ![Searching and opening a hit](images/manual/search.gif)
 
 ### Sessions
 
-The recent sessions on this machine, newest first: the project's folder name (this session marked `(this session)`), when it started, how long it ran, the git branch and the first thing asked (a slash command is not a question). Sessions where nothing was asked, a `/clear` alone say, are folded behind `▸ n more where nothing was asked`. `▸ 25 more` goes on past the newest 100, loading older sessions from the server. A session opens on its summary: how many prompts, its id and how to resume it (`claude --resume <id>`), what was asked, files changed, commits, errors (in red) and the tools used. A session snapshot's page opens its session when its transcript is on this machine, and back leads to the snapshot.
+The recent sessions on this machine, newest first: the project's folder name (this session marked `(this session)`) with how long it ran at the right; under it when it started, the git branch and the first thing asked (a slash command is not a question). Sessions where nothing was asked, a `/clear` alone say, are folded behind `▸ n more where nothing was asked`. `▸ 25 more` goes on past the newest 100, loading older sessions from the server. A session opens on its summary: how many prompts, its id and how to resume it (`claude --resume <id>`), what was asked, files changed, commits, errors (in red) and the tools used. A session snapshot's page opens its session when its transcript is on this machine, and back leads to the snapshot.
 
 ![A session's summary](images/manual/session.png)
 
@@ -276,7 +276,7 @@ The recent sessions on this machine, newest first: the project's folder name (th
 
 ![Health](images/manual/health.png)
 
-How many entries (by category), session snapshots and sessions there are, whether search uses meaning too (`words and meaning: n vectors`) or words only, where the knowledge folder is and whether a git remote syncs it, and whether this project's code is ingested (**Ingest &lt;project&gt; ›** when it was never, or files changed since). **Sync now** (shown with a remote) pulls and pushes; the ring never lands on it by itself. **Recent activity** lists what was reported, such as a session saved or a sync that failed. **Analyze links** lists the most linked entries (two links or more) and, apart from them, the ones with one link or none, fewest first, 30 at a time (`▸ 30 more`): those are the entries nothing much leads to. The folder is shown whole, wrapped when long.
+The entries per category as bars and the entries updated in each of the last 12 weeks as a line (in the desktop app, as charts), then how many entries, session snapshots and sessions there are, whether search uses meaning too (`words and meaning: n vectors`) or words only, where the knowledge folder is and whether a git remote syncs it, whether this project's code is ingested (**Ingest &lt;project&gt; ›** when it was never, or files changed since) and, when the server serves one, the web dashboard's address. **Sync now** (shown with a remote) pulls and pushes; the ring never lands on it by itself. **Recent activity** lists what was reported, such as a session saved or a sync that failed. **Analyze links** lists the most linked entries (two links or more) and, apart from them, the ones with one link or none, fewest first, 30 at a time (`▸ 30 more`): those are the entries nothing much leads to. The folder is shown whole, wrapped when long.
 
 ![Analyzing the links](images/manual/health.gif)
 
@@ -284,7 +284,7 @@ How many entries (by category), session snapshots and sessions there are, whethe
 
 The status line under the prompt reads `agent-knowledge: 8 entries · 2 sessions`, from the moment a session starts; `offline` when nothing answers, `old server x on the port` when an agent-knowledge from before the pane does. While the pane is shown it says the last outcome for its 10 seconds (it may be scrolled out of view). Outcomes are marked: ✓ done, ✗ failed or refused, ! changed elsewhere, – nothing happened.
 
-A live event (a session saved at its end) is toasted once, beside the conversation (`Session saved: demo · 2026-11-13 · fix the sync`; three at most, then `+n more`), and listed under Health. A project never ingested, or files changed since its ingest, is toasted once with the conversation's first message.
+A live event (a session saved at its end) is toasted once, beside the conversation (`Session saved: demo · 2026-11-13 · fix the sync`; three at most, then `+n more`), and listed under Health. A project never ingested (`demo is not ingested yet: /knowledge-ingest adds its code to the knowledge base`), or files changed since its ingest (`demo: 4 files changed since the last ingest`), is toasted once with the conversation's first message.
 
 ![A toast](images/manual/toast.png)
 
@@ -298,11 +298,13 @@ Docked in the fullscreen layout the pane takes the right side of the window; on 
 
 ![Above the prompt](images/manual/inline.png)
 
-From 80 columns a row is one line: the title, its facts at the right.
+From 80 columns a row is one line: the title, its facts and its age at the right.
+
+In the terminal an emoji is drawn in its plain form: `⚠` for `⚠️`, a thumb without its skin tone, a family as its people side by side, a keycap as its digit and a flag as its two letters (`DE`). Terminals disagree on how wide those sequences are (VS Code's terminal draws `⚠️` one column wide, Claude Code lays it out as two), and a line one column off pushes the pane's border askew; the plain forms are as wide everywhere. The desktop app draws them as they are.
 
 ### In the desktop app
 
-In the Claude desktop app the pane is drawn natively, laid out as the old web dashboard was: a head with the server's state, git sync, **Refresh** and **Sync now**, tiles for entries, sessions, snapshots and vectors; a side column with the tabs and the categories, each with its count; the view beside it. An entry's page shows its links as a graph of its neighbours above the list, and its body whole; Health adds charts of the entries per category and of those updated per week. A narrow dock (under 90 columns) stacks the side column above the view. Minimized to a widget, the pane is a glance: the counts, the categories as one bar, git and the latest activity, and a **Search** button.
+In the Claude desktop app the pane is drawn natively: a head with the server's state, git sync, **Open in browser ↗** (when the server serves its dashboard), **Refresh** and **Sync now**, tiles for entries, sessions, snapshots and vectors; a side column with the tabs and the categories, each with its dot and count; the view beside it, its rows on one line. An entry's page shows its links as a graph of its neighbours above the list, and its body whole; Health draws charts of the entries per category and of those updated per week, their text and lines in the app's light or dark mode. A narrow dock (under 72 columns) stacks the side column above the view. Minimized to a widget, the pane is a glance: the counts, the categories as one bar, git and the latest activity, and a **Search** button.
 
 ### When the server is away
 

@@ -1,6 +1,6 @@
 {
   "name": "agent-knowledge",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "description": "Cross-session memory and recall for AI agents — git-synced knowledge base, knowledge graph, confidence scoring, hybrid semantic+TF-IDF search, auto-distillation with secrets scrubbing",
   "type": "module",
   "main": "dist/index.js",
@@ -33,7 +33,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node src/web/build.mjs",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
     "test": "vitest run",
@@ -47,11 +47,12 @@
     "lint:fix": "eslint src/ tests/ plugin/ --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p src/web",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test",
     "plugin:check": "claude plugin validate plugin && claude plugin test plugin",
     "clean": "rm -rf dist",
     "prepare": "husky",
+    "e2e:web": "npm run build && playwright test",
     "e2e:claude": "tsc --outDir dist-e2e && node tests/e2e-claude/run.mjs",
     "manual:record": "tsc --outDir dist-e2e && tsx tests/e2e-claude/manual.ts"
   },
@@ -91,6 +92,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@playwright/test": "^1.59.1",
     "@types/better-sqlite3": "^7.6.0",
     "@types/node": "^25.5.0",
@@ -100,6 +102,7 @@
     "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/headless": "^6.0.0",
     "@xterm/xterm": "^6.0.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.1.0",
     "gifenc": "^1.0.3",
     "husky": "^9.0.0",

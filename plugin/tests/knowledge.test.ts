@@ -19,6 +19,7 @@ import {
   isField,
   moveOf,
   packParts,
+  terminalText,
   when,
 } from '../hooks/view';
 
@@ -66,6 +67,8 @@ type World = {
   isDown?: boolean;
   /** The port is held by a process that takes the connection and never answers. */
   isHung?: boolean;
+  /** A GET of this path waits for `until` once (a reply still on its way); `reached` is called as it comes. */
+  hold?: { path: string; until: Promise<void>; reached: () => void };
   /** An agent-knowledge from before the pane holds the port: its version. */
   old?: string;
   /** What GET /api/wakeup says of the person: who they are, or that they are to be asked. */
@@ -82,6 +85,8 @@ type World = {
   warming?: number;
   /** The session's environment (AGENT_KNOWLEDGE_* switches). */
   env?: Record<string, string>;
+  /** The web dashboard the overview names (`dashboard_url`); none when left out. */
+  dashboardUrl?: string;
 };
 
 type Call = { method: string; path: string; query?: string; body?: Record<string, unknown> };
@@ -155,7 +160,7 @@ function server(on: On, world: World) {
   const clock = mock.clock(on);
   mock.env(on, world.env ?? {});
   on('session.start', (_$, ev) => ({ cwd: ev.cwd }));
-  on('http.fetch', (_$, ev) => {
+  on('http.fetch', async (_$, ev) => {
     const url = new URL(ev.url);
     const method = ev.init?.method ?? 'GET';
     const body = typeof ev.init?.body === 'string' ? JSON.parse(ev.init.body) : undefined;
@@ -166,6 +171,12 @@ function server(on: On, world: World) {
       value: { status: code, ok: code < 400, headers: {}, text: JSON.stringify(data) },
     });
     if (world.isHung) return new Promise<never>(() => {});
+    if (method === 'GET' && world.hold && decodeURIComponent(url.pathname) === world.hold.path) {
+      const { until, reached } = world.hold;
+      world.hold = undefined;
+      reached();
+      await until;
+    }
     if (world.isDown) return reply({ error: 'connection refused' }, 502);
     const p = url.pathname;
     if (world.old)
@@ -201,6 +212,7 @@ function server(on: On, world: World) {
         provider: 'local',
         memory_dir: world.memoryDir ?? 'C:/Users/me/agent-knowledge',
         has_git: world.hasGit ?? true,
+        ...(world.dashboardUrl ? { dashboard_url: world.dashboardUrl } : {}),
         events: world.events ?? [],
       });
     }
@@ -390,7 +402,7 @@ function server(on: On, world: World) {
   on('session.cwd', () => ({ value: 'C:/work/demo' }));
   on('session.end', (_$, ev) => ({ sessionId: ev.sessionId }));
 
-  return { calls, gets, logs, toasts, status, opens, placed, panes, clock };
+  return { world, calls, gets, logs, toasts, status, opens, placed, panes, clock };
 }
 
 const RUN = {
@@ -458,9 +470,11 @@ test('/knowledge opens a plain sidebar on Browse, newest first, on every surface
     await ui.unmount();
   }
   const ui = await mount($);
-  // A row: category, evergreen, maturity, how long ago, tags (a narrow row cuts the tags first).
+  // A row: its age at the right; beneath it category, evergreen, maturity, tags (a narrow row
+  // cuts the tags first).
+  expect(await ui.find({ type: 'Text', text: /^\d+d$/ })).toBeDefined();
   expect(
-    await ui.find({ type: 'Text', text: /projects · established · \d+d · #release · #pane/ }),
+    await ui.find({ type: 'Text', text: /projects · established · #release · #pane/ }),
   ).toBeDefined();
   expect(await ui.find({ type: 'Text', text: /workflows · evergreen/ })).toBeDefined();
 });
@@ -547,8 +561,8 @@ test('an entry: its facts, links both ways, the body as Markdown; links walk and
   expect(await ui.find({ type: 'Text', text: /^agent-tasks 2\.0$/ })).toBeDefined();
   expect(await ui.find({ type: 'Text', text: 'projects/agent-tasks.md' })).toBeDefined();
   expect(await ui.find({ type: 'Text', text: /4 reads/ })).toBeDefined();
-  expect(await ui.find({ type: 'Text', text: 'release, pane' })).toBeDefined();
-  expect(await ui.find({ type: 'Text', text: 'claude-code' })).toBeDefined();
+  expect(await ui.find({ type: 'Text', text: '#release #pane' })).toBeDefined();
+  expect(await ui.find({ type: 'Text', text: /by claude-code/ })).toBeDefined();
   expect(await ui.find({ type: 'Markdown' })).toMatchObject({
     props: { text: 'Some text.' }, // no frontmatter, no heading that repeats the title
   });
@@ -708,7 +722,9 @@ test('Sessions: newest first, a summary with what was asked, files and errors', 
   const ui = await mount($);
   await ui.press({ key: 'tab:sessions' });
   expect(await ui.find({ key: 'sess:s-1' })).toMatchObject({ props: { autoFocus: true } });
-  expect(await ui.find({ type: 'Text', text: /1h 30m · main/ })).toBeDefined();
+  // How long it ran at the right of its name; when and on which branch beneath.
+  expect(await ui.find({ type: 'Text', text: '1h 30m' })).toBeDefined();
+  expect(await ui.find({ type: 'Text', text: /\d\d:\d\d · main$/ })).toBeDefined();
   expect(await ui.find({ type: 'Text', text: /make the board a pane/ })).toBeDefined();
   await ui.press({ key: 'sess:s-1' });
   expect(await ui.find({ key: 'back' })).toMatchObject({ props: { label: '‹ Sessions' } });
@@ -865,7 +881,6 @@ test('/knowledge <path> opens the entry; one not there is said, and the list sho
   expect(await ui.find({ type: 'Text', text: /^REST only, no WebSocket$/ })).toBeDefined();
   // Never read by an agent: no read count and no last-read row.
   expect(await ui.find({ type: 'Text', text: /\d+ reads?/ })).toBeUndefined();
-  expect(await ui.find({ type: 'Text', text: 'Last read' })).toBeUndefined();
   await ui.unmount();
   const out = await $.command.run({ command: 'knowledge', args: 'notes/gone.md', ...RUN });
   expect(out.text).toContain('there is no entry notes/gone.md');
@@ -955,6 +970,24 @@ test('widths count terminal columns; parts pack between themselves', () => {
     ['local'],
   ]);
   expect(packParts(['设计', '实装'], 9)).toEqual([['设计'], ['实装']]);
+});
+
+test('emoji sequences are drawn as wide as Claude Code counts them, on the terminal alone', async ($, on) => {
+  expect(terminalText('⚠️ freeze ✔️')).toBe('⚠ freeze ✔');
+  expect(terminalText('👍🏽 👨‍👩‍👧 1️⃣ 🇩🇪')).toBe('👍 👨👩👧 1 DE');
+  expect(cols('⚠️ 👍🏽 👨‍👩‍👧')).toBe(1 + 1 + 2 + 1 + 6);
+  const title = '⚠️ Deploy freeze 👨‍👩‍👧';
+  const body = '- ⚠️ careful\n- 👍🏽 fine';
+  server(on, { entries: [e('notes/warn.md', title, { body })] });
+  await start($, 'notes/warn');
+  const term = await mount($);
+  expect(await term.find({ type: 'Text', text: '⚠ Deploy freeze 👨👩👧' })).toBeDefined();
+  expect(await term.find({ type: 'Markdown' })).toMatchObject({
+    props: { text: '- ⚠ careful\n- 👍 fine' },
+  });
+  // The desktop app lays text out in a browser, which draws a sequence as one emoji.
+  const desk = await mount($, 'desktop', 120);
+  expect(await desk.find({ type: 'Text', text: title })).toBeDefined();
 });
 
 test('times: a bare day is a local day; sessions run for a duration', () => {
@@ -1612,7 +1645,7 @@ test('the snapshots category is named snapshots, its count apart from all', asyn
   server(on, { entries: [...ENTRIES(), snapEntry()] });
   await start($);
   const ui = await mount($);
-  expect(await ui.find({ type: 'Text', text: /^all 4$/ })).toBeDefined();
+  expect(await ui.find({ key: 'cat:all', text: /all 4/ })).toBeDefined();
   expect(await ui.find({ key: 'cat:sessions', text: /snapshots 1/ })).toBeDefined();
 });
 
@@ -1874,7 +1907,7 @@ test('a project never ingested is told to the person, and Health offers the inge
     ingest: { state: 'stale', project: 'demo', dir: 'C:/work/demo', changed: 3, added: 1 },
   });
   await contextOf($);
-  expect(s.toasts).toContain('Ingest behind: demo, 4 files changed since');
+  expect(s.toasts).toContain('demo: 4 files changed since the last ingest');
   await start($);
   const ui = await mount($);
   await ui.press({ key: 'tab:health' });
@@ -2226,6 +2259,31 @@ const LINKED = () => [
   },
 ];
 
+test('a link pressed while a poll reloads the page left draws the page opened, not the old one', async ($, on) => {
+  const sv = server(on, { entries: ENTRIES(), edges: LINKED() });
+  await start($, 'projects/agent-tasks.md');
+  const ui = await mount($);
+  sv.panes.value = [{ id: 'agent-knowledge', isPlaced: true }];
+  let release = () => {};
+  let reached = () => {};
+  const isHeld = new Promise<void>((r) => (reached = r));
+  sv.world.hold = {
+    path: '/api/knowledge/projects/agent-tasks.md',
+    until: new Promise<void>((r) => (release = r)),
+    reached,
+  };
+  // The poll reloads the page shown; its answer comes after the link was followed.
+  const polled = sv.clock.advance(5_000);
+  await isHeld;
+  await ui.press({ key: 'link:projects/agent-tasks.md:out:decisions/rest-only.md' });
+  expect(await ui.find({ type: 'Text', text: /^REST only, no WebSocket$/ })).toBeDefined();
+  release();
+  await polled;
+  await sv.clock.advance(100);
+  expect(await ui.find({ type: 'Text', text: /^REST only, no WebSocket$/ })).toBeDefined();
+  expect(await ui.find({ type: 'Progress' })).toBeUndefined();
+});
+
 for (const [surface, columns] of FLOW) {
   const isDesk = surface === 'desktop';
 
@@ -2242,9 +2300,12 @@ for (const [surface, columns] of FLOW) {
       expect(await ui.find({ type: 'Text', text: 'entries' })).toBeDefined();
       expect(await ui.find({ type: 'Text', text: '● online' })).toBeDefined();
       expect(await ui.find({ type: 'Text', text: 'snapshots' })).toBeUndefined(); // none yet
-      expect(await ui.find({ type: 'Text', text: /Tab moves/ })).toBeUndefined();
+      expect(await ui.find({ type: 'Text', text: /Tab move/ })).toBeUndefined();
     } else {
-      expect(await ui.find({ type: 'Text', text: /Tab moves · Enter presses/ })).toBeDefined();
+      // The head names the pane and its counts; the key line names each key and what it does.
+      expect(await ui.find({ type: 'Text', text: 'Knowledge' })).toBeDefined();
+      expect(await ui.find({ type: 'Text', text: '4 entries · 2 sessions' })).toBeDefined();
+      expect(await ui.find({ type: 'Text', text: /^Tab move · Enter open/ })).toBeDefined();
       expect(await ui.find({ type: 'Text', text: /^─+$/ })).toBeDefined();
     }
     await ui.press({ key: 'cat:decisions' });
@@ -2313,10 +2374,37 @@ for (const [surface, columns] of FLOW) {
       expect(await ui.find({ key: 'sync' })).toMatchObject({ props: { variant: 'primary' } });
     } else {
       expect(activity).toBeUndefined();
+      // The terminal draws the same charts in text: a bar per category, a line of weeks.
+      expect(await ui.find({ type: 'Text', text: /^projects\s+━+ 1$/ })).toBeDefined();
+      expect(await ui.find({ type: 'Text', text: /^[▁▂▃▄▅▆▇█]{24} \d+ this week$/ })).toBeDefined();
       expect(await ui.find({ key: 'sync' })).toBeDefined();
     }
     await ui.press({ key: 'analyze:first' });
     expect(await ui.find({ type: 'Text', text: /^Most linked$/ })).toBeDefined();
+    await ui.unmount();
+  });
+
+  test(`${surface}: the web dashboard is a link, drawn only when the server serves one`, async ($, on) => {
+    const sv = server(on, { entries: ENTRIES(), sessions: SESSIONS() });
+    await start($);
+    let ui = await mount($, surface, columns);
+    expect(await ui.find({ type: 'Link' })).toBeUndefined();
+    await ui.press({ key: 'tab:health' });
+    expect(await ui.find({ type: 'Text', text: 'Dashboard' })).toBeUndefined();
+    await ui.unmount();
+    // The server names its loopback address: the link says localhost, which the desktop links.
+    sv.world.dashboardUrl = 'http://127.0.0.1:3423/';
+    await sv.clock.advance(30_000); // the pane closed polls every 30 s
+    ui = await mount($, surface, columns);
+    const links = (await ui.findAll({ type: 'Link' })) as unknown as {
+      props: { href: string; label: string };
+    }[];
+    expect(links.map((l) => l.props.href)).toEqual([
+      'http://localhost:3423/',
+      'http://localhost:3423/',
+    ]);
+    expect(links[0]!.props.label).toBe('Open in browser ↗');
+    expect(await ui.find({ type: 'Text', text: 'Dashboard' })).toBeDefined();
     await ui.unmount();
   });
 

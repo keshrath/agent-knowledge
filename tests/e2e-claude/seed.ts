@@ -32,6 +32,8 @@ export type Seed = {
   edges: [string, string, string, string][];
   /** Entry paths read this many times (their maturity follows the reads). */
   reads: Record<string, number>;
+  /** Other files of the knowledge folder, verbatim (identity.md), there before the server starts. */
+  files?: Record<string, string>;
 };
 
 const LONG_BODY = [

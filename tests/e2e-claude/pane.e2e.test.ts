@@ -224,15 +224,19 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
         'Zebrafish deploy recipe',
         'The maintainer',
         'About this folder',
-      ].map((title) => paneLines(t).findIndex((l) => l.startsWith(title)));
+      ].map((title) => paneLines(t).findIndex((l) => l.startsWith(`● ${title}`)));
       expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1]!))).toBe(true);
-      await landsOn(t, 'agent-knowledge 2.0');
-      // A row's facts: category, maturity, tags, how long ago; evergreen in its own colour.
-      // The age before the tags: a narrow row cuts the tags first.
-      expect(under(t, 'agent-tasks 2.0')).toMatch(
-        /projects · established · \d+d · #release · #pane/,
+      // The head: the name, the way to the server's web dashboard, the counts at the right.
+      expect(paneLines(t).find((l) => l.startsWith('Knowledge'))).toMatch(
+        /^Knowledge\s+Open in browser ↗\s+8 entries · 2 sessions$/,
       );
-      expect(under(t, 'Release ritual')).toMatch(/workflows · evergreen · \d+d · #release/);
+      await landsOn(t, 'agent-knowledge 2.0');
+      // A row: a dot in its category's colour, the title, how long ago at the right; its facts
+      // beneath (category, maturity, tags), evergreen in its own colour.
+      expect(paneLines(t).find((l) => l.includes('agent-tasks 2.0'))).toMatch(/\s\d+d$/);
+      expect(t.style('●', paneColumn(t)).fg).not.toBe(-1);
+      expect(under(t, 'agent-tasks 2.0')).toMatch(/projects · established · #release · #pane/);
+      expect(under(t, 'Release ritual')).toMatch(/workflows · evergreen · #release/);
       expect(t.style('evergreen', paneColumn(t)).fg).not.toBe(-1);
       expect(under(t, 'About this folder')).toMatch(/^\s*other/);
       shot(t, 'browse');
@@ -240,9 +244,10 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
 
     it('a title in wide characters keeps its row to two lines', async () => {
       const lines = paneLines(t);
-      const i = lines.findIndex((l) => l.startsWith('設計レビュー'));
+      const i = lines.findIndex((l) => l.startsWith('● 設計レビュー'));
       expect(i).toBeGreaterThan(0);
-      expect(lines[i + 1]).toMatch(/^\s+notes · \d+d$/);
+      expect(lines[i]).toMatch(/\s\d+d$/);
+      expect(lines[i + 1]).toMatch(/^\s+notes$/);
     });
 
     it('Tab and shift+Tab walk the rows; above the first is Find, where keys type', async () => {
@@ -251,18 +256,18 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       await landsOn(t, 'agent-tasks 2.0');
       await t.key('SHIFTTAB', 2);
       await landsOn(t, 'Find');
-      await t.waitFor(/Tab leaves the field · Esc to the prompt/);
+      await t.waitFor(/Enter go · Tab leave the field · Esc prompt/);
       expect(t.text()).not.toMatch(/1: Browse/); // the digits type here: the tab bar drops them
       await t.key('TAB');
       await landsOn(t, 'agent-knowledge 2.0');
-      await t.waitFor(/Tab moves · Enter presses/);
+      await t.waitFor(/Tab move · Enter open/);
     });
 
     it('Esc gives the keyboard to the prompt; ctrl+x tab takes it back where it was', async () => {
       await t.key('TAB');
       await landsOn(t, 'agent-tasks 2.0');
       await t.key('ESC');
-      await t.waitFor(/ctrl\+x tab to work this pane from the keyboard/);
+      await t.waitFor(/ctrl\+x tab use the keyboard here/);
       await t.type('2');
       try {
         await t.waitFor(/^❯\s2\s*$/m, 3_000);
@@ -271,7 +276,7 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
         await t.key('BS');
       }
       await t.key('FOCUS');
-      await t.waitFor(/Tab moves · Enter presses/);
+      await t.waitFor(/Tab move · Enter open/);
       await landsOn(t, 'agent-tasks 2.0');
     });
 
@@ -321,8 +326,8 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       expect(s).toMatch(
         /projects · established · 6 reads · updated (today|\d+[hd] ago|2026-10-22)/,
       );
-      expect(s).toMatch(/Tags\s+release, pane/);
-      expect(s).toMatch(/Author\s+claude-code/);
+      expect(s).toMatch(/by claude-code/);
+      expect(s).toMatch(/#release #pane/);
       expect(s).toMatch(/Links 3/);
       expect(s).toMatch(/→ depends on REST only, no WebSocket/);
       expect(s).toMatch(/← agent-knowledge 2\.0 · related to this/);
@@ -330,7 +335,7 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       expect(s).toMatch(/The board moved into the \/pipeline pane\./);
       expect(paneLines(t).join('\n')).not.toMatch(/^---$|title: agent-tasks/m);
       // The heading that only repeats the title is drawn once.
-      expect(paneLines(t).filter((l) => l.trim() === 'agent-tasks 2.0')).toHaveLength(1);
+      expect(paneLines(t).filter((l) => /^(● )?agent-tasks 2\.0$/.test(l.trim()))).toHaveLength(1);
       shot(t, 'entry');
     });
 
@@ -369,9 +374,9 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       await landsOn(t, 'Search');
       // On the tab the hotkeys still work: the bar shows them, and no field takes the keys.
       expect(t.text()).toMatch(/1: Browse/);
-      expect(t.text()).not.toMatch(/Tab leaves the field/);
+      expect(t.text()).not.toMatch(/Tab leave the field/);
       await t.key('2');
-      await t.waitFor(/Tab leaves the field/);
+      await t.waitFor(/Tab leave the field/);
       await t.type('zebrafish');
       await t.enter();
       await t.waitFor(/Entries 1/);
@@ -379,7 +384,8 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       await t.waitFor(/✓ 1 hit for "zebrafish"/);
       await landsOn(t, 'Zebrafish deploy recipe');
       // The excerpt is plain prose: no frontmatter, no Markdown marks.
-      const excerpt = paneLines(t)[paneLines(t).findIndex((l) => l.startsWith('Zebrafish')) + 2]!;
+      // A hit: its dot and title, the excerpt beneath (the dot says the category).
+      const excerpt = paneLines(t)[paneLines(t).findIndex((l) => l.startsWith('● Zebrafish')) + 1]!;
       expect(excerpt).toMatch(/zebrafish service deploys with make ship/i);
       expect(excerpt).not.toMatch(/---|title:|#|`/);
       // No heading glued onto the text: the entry's heading does not lead it.
@@ -445,11 +451,13 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
 
     it('3 lists sessions newest first with how long they ran; one opens', async () => {
       await t.key('TAB'); // out of the field: the digits switch tabs again
-      await t.waitFor(/Tab moves · Enter presses/);
+      await t.waitFor(/Tab move · Enter open/);
       await t.key('3');
       const s = await t.waitFor(/Recent sessions newest first/);
-      expect(under(t, 'agent-tasks')).toMatch(/\d\d-\d\d \d\d:\d\d · 1h 30m · main/);
-      expect(under(t, 'agent-knowledge')).toMatch(/· 20m$/);
+      // How long it ran at the right of its name; when, and on which branch, beneath.
+      expect(paneLines(t).find((l) => /^agent-tasks\b/.test(l))).toMatch(/\s1h 30m$/);
+      expect(paneLines(t).find((l) => /^agent-knowledge\b/.test(l))).toMatch(/\s20m$/);
+      expect(under(t, 'agent-tasks')).toMatch(/\d\d-\d\d \d\d:\d\d · main$/);
       expect(s.indexOf('agent-tasks')).toBeLessThan(s.indexOf('why did the git sync break'));
       await landsOn(t, 'agent-tasks');
       await t.press('agent-knowledge');
@@ -475,7 +483,10 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
     it('4 shows Health: counts, search mode, folder, no git; Analyze lists the most and least linked', async () => {
       await t.key('4');
       const s = await t.waitFor(/Server\s+3\.\d+\.\d+/);
-      expect(s).toMatch(/Entries\s+8 · projects 2 · people 1 · decisions 1 · workflows 1/);
+      // Entries per category as bars, the weeks' activity as a line, then the facts.
+      expect(s).toMatch(/projects\s+━+ 2\n.*people\s+━+ 1/);
+      expect(s).toMatch(/[▁▂▃▄▅▆▇█]{24} \d+ this week/);
+      expect(s).toMatch(/Entries\s+8\n/);
       expect(s).toMatch(/Search\s+words only: no embeddings yet/);
       expect(s).toMatch(/no remote: entries stay on this machine/);
       expect(s).not.toMatch(/Sync now/);
@@ -666,7 +677,7 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       // Search, as fast.
       await t.key('2');
       await t.key('2');
-      await t.waitFor(/Tab leaves the field/);
+      await t.waitFor(/Tab leave the field/);
       // The field holds the last search's words, to edit: cleared first.
       await t.key('BS', 20);
       await t.waitFor(/Search: words/);
@@ -786,8 +797,8 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       const lines = paneLines(t);
       for (const control of ['1: Browse', '2: Search', '3: Sessions', '4: Health', 'r: Refresh'])
         expect(lines.slice(0, 4).some((l) => l.includes(control))).toBe(true);
-      const i = lines.findIndex((l) => l.startsWith('設計レビュー'));
-      expect(lines[i + 1]).toMatch(/^\s+notes · \d+d$/);
+      const i = lines.findIndex((l) => l.startsWith('● 設計レビュー'));
+      expect(lines[i + 1]).toMatch(/^\s+notes$/);
       // Every row's facts fit their line: none wraps onto a third.
       expect(lines.filter((l) => /^\s{2}\S/.test(l)).every((l) => !l.endsWith('·'))).toBe(true);
       shot(t, 'narrow-browse');
@@ -838,6 +849,30 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       await t.enter();
       await t.waitFor(/Every entry newest first/);
     });
+
+    it('emoji sequences in a title, the body and a table keep the box square', async () => {
+      const square = () => {
+        const lines = t.text().split('\n');
+        const top = lines.findIndex((l) => l.startsWith('╭'));
+        const bottom = lines.findIndex((l, i) => i > top && l.startsWith('╰'));
+        const ends = t.lastCells().slice(top + 1, bottom);
+        expect(new Set(ends), t.screen()).toEqual(new Set([ends[0]]));
+      };
+      w.write({
+        path: 'notes/emoji.md',
+        title: '⚠️ Freeze 👨‍👩‍👧 🇩🇪 1️⃣ 👍🏽 done',
+        updated: '2026-11-01',
+        tags: ['❤️'],
+        body: '- ⚠️ careful\n- 👍🏽 fine\n- 👨‍👩‍👧 🇩🇪 1️⃣\n\n| sign | who |\n| --- | --- |\n| ⚠️ | 👨‍👩‍👧 |',
+      });
+      await t.knowledge();
+      await t.waitFor(/● ⚠ Freeze/);
+      square();
+      await t.knowledge('notes/emoji');
+      await t.waitFor(/┌/);
+      square();
+      shot(t, 'inline-emoji');
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -868,7 +903,7 @@ describe.skipIf(!E2E)('/knowledge pane in Claude Code', () => {
       await t.key('2');
       await t.waitFor(/Press 2 again/);
       await t.key('2');
-      await t.waitFor(/Tab leaves the field/);
+      await t.waitFor(/Tab leave the field/);
       await t.type('anything');
       await t.enter();
       await t.waitFor(/Nothing found for "anything"\./);

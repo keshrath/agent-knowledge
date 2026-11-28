@@ -23,6 +23,8 @@ export type AgentKnowledgeOverview = {
   /** Where the entries live and whether a git remote syncs them. */
   memoryDir: string;
   hasGit: boolean;
+  /** The web dashboard the server serves (`dashboard_url`); null when it serves none. */
+  dashboard: string | null;
   /** Recent live events (a session ended, a distill ran), oldest first. */
   events: AgentKnowledgeEvent[];
 };
@@ -74,7 +76,6 @@ export type AgentKnowledgeLink = {
 /** The open entry's page. */
 export type AgentKnowledgePage = AgentKnowledgeEntry & {
   author: string | null;
-  lastRead: string | null;
   /** The Markdown body, frontmatter left out. */
   body: string;
   links: AgentKnowledgeLink[];

@@ -444,7 +444,7 @@ claude plugin marketplace add keshrath/agent-knowledge
 claude plugin install agent-knowledge@agent-knowledge
 ```
 
-The pane opens beside the conversation and reads the local REST API, which the first running MCP process serves on `127.0.0.1:3423`; when that session exits, another one takes the port over. There is no web dashboard (removed in 2.0).
+The pane opens beside the conversation and reads the local REST API, which the first running MCP process serves on `127.0.0.1:3423`; when that session exits, another one takes the port over. The same server serves the web dashboard at `http://127.0.0.1:3423/` (see [DASHBOARD.md](DASHBOARD.md)).
 
 ---
 

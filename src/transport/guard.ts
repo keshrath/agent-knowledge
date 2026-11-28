@@ -4,9 +4,12 @@
 //   - Host must exactly equal one of the loopback names with the server's
 //     port (localhost:P, 127.0.0.1:P, [::1]:P), plus the bound host when the
 //     operator binds elsewhere. Defeats DNS rebinding.
-//   - Any Origin is rejected, loopback ones included: only browsers send it
-//     and no browser page is a caller (the pane, the hooks and agent-tasks are
-//     non-browser clients). No CORS headers, so no page can read a response.
+//   - An Origin (only browsers send one) is rejected, loopback ones included,
+//     except the server's own (http:// + the Host just checked) on the calls
+//     the web dashboard it serves makes: reads, deleting an entry and Sync now.
+//     So no other page, on any origin, gets an answer or changes anything; and
+//     the dashboard itself cannot write entries or post events. No CORS
+//     headers. The pane, the hooks and agent-tasks send no Origin.
 //   - Requests with a body on POST/PUT/PATCH/DELETE must be application/json,
 //     so CORS-safelisted form posts never reach a handler.
 // =============================================================================
@@ -15,6 +18,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** The requests the web dashboard makes: any read, an entry's delete, Sync now. */
+function isDashboardCall(method: string | undefined, url: string | undefined): boolean {
+  const path = (url ?? '/').split('?')[0]!;
+  if (method === 'GET' || method === 'HEAD') return true;
+  if (method === 'DELETE') return /^\/api\/knowledge\/[^/]+$/.test(path);
+  return method === 'POST' && path === '/api/knowledge/sync';
+}
 
 /** Apply the policy; true when the request was answered (rejected). */
 export type RequestGuard = (req: IncomingMessage, res: ServerResponse) => boolean;
@@ -41,7 +52,14 @@ export function createRequestGuard(port: number, bindHost = '127.0.0.1'): Reques
       reject(res, 403, 'Forbidden host');
       return true;
     }
-    if (req.headers.origin !== undefined) {
+    const origin = req.headers.origin;
+    if (
+      origin !== undefined &&
+      !(
+        origin.toLowerCase() === `http://${req.headers.host!.toLowerCase()}` &&
+        isDashboardCall(req.method, req.url)
+      )
+    ) {
       reject(res, 403, 'Forbidden origin');
       return true;
     }

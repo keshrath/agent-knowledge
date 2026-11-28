@@ -1,6 +1,6 @@
 import { execFile } from 'child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { dirname, join, resolve } from 'path';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
@@ -14,11 +14,18 @@ const CATEGORIES = ['projects', 'people', 'decisions', 'workflows', 'notes'];
 
 /**
  * Runs git (no shell) without holding the process: a pull or push waiting on an unreachable
- * remote must not stop the REST holder answering.
+ * remote must not stop the REST holder answering. Git looks for the repository in `cwd` alone:
+ * a local-only knowledge folder inside another repository (a dotfiles home) is no repository,
+ * so a sync never stages, commits or pushes that one.
  */
 async function execGit(args: string[], cwd: string, timeout: number): Promise<string> {
   try {
-    const { stdout } = await execFileAsync('git', args, { cwd, timeout, windowsHide: true });
+    const { stdout } = await execFileAsync('git', args, {
+      cwd,
+      timeout,
+      windowsHide: true,
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(resolve(cwd)) },
+    });
     return stdout.trim();
   } catch (err: unknown) {
     const e = err as { stderr?: string; message?: string };

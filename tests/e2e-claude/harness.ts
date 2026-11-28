@@ -108,6 +108,8 @@ function writeSeed(memoryDir: string, dataDir: string, seed: Seed) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, entryFile(e));
   }
+  for (const [path, text] of Object.entries(seed.files ?? {}))
+    writeFileSync(join(memoryDir, path), text);
   for (const s of seed.sessions) {
     const dir = join(dataDir, 'projects', s.project);
     mkdirSync(dir, { recursive: true });
@@ -320,6 +322,8 @@ export class ClaudeTerm {
   private readonly term: InstanceType<typeof xterm.Terminal>;
   private readonly serializer = new SerializeAddon();
   private proc: pty.IPty | null = null;
+  /** When it last pressed Enter. */
+  private enteredAt = 0;
 
   /**
    * `env` adds to the world's, e.g. CLAUDE_CODE_NO_FLICKER=1 for the fullscreen layout; `cwd` is
@@ -407,6 +411,26 @@ export class ClaudeTerm {
       out.push(text.trimEnd());
     }
     return out.join('\n');
+  }
+
+  /**
+   * The cell each screen line's last drawn character sits in (-1 for an empty line): what a
+   * border drawn askew shows as, since the text of a wide character is one cell short.
+   */
+  lastCells(): number[] {
+    const b = this.term.buffer.active;
+    const cell = b.getNullCell();
+    const out: number[] = [];
+    for (let y = 0; y < this.rows; y++) {
+      const line = b.getLine(b.viewportY + y);
+      let last = -1;
+      for (let x = 0; line && x < this.cols; x++) {
+        line.getCell(x, cell);
+        if ((cell.getChars() || ' ') !== ' ') last = x;
+      }
+      out.push(last);
+    }
+    return out;
   }
 
   /** The screen without the focus marks, for assertions. */
@@ -541,10 +565,16 @@ export class ClaudeTerm {
     await this.enter();
   }
 
-  /** Enter on what has the focus; now and then the CLI drops one, so it is pressed again. */
+  /**
+   * Enter on what has the focus; now and then the CLI drops one, so it is pressed again. A
+   * person's next Enter comes well after the last: one within the pane's burst window (250 ms)
+   * is taken for the same press repeated, and a back it reaches is held.
+   */
   async enter(): Promise<void> {
+    await sleep(this.enteredAt + 400 - Date.now());
     const before = this.screen();
     await this.key('ENTER');
+    this.enteredAt = Date.now();
     const deadline = Date.now() + 4_000;
     while (Date.now() < deadline && this.screen() === before) await sleep(100);
     if (this.screen() === before) await this.key('ENTER');

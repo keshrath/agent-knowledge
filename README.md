@@ -135,6 +135,30 @@ claude plugin install agent-knowledge@agent-knowledge
 
 The plugin brings the MCP server, the `knowledge-ingest` skill and a mod (Claude Code 2.1.289+): the `/knowledge` pane and the [session lifecycle](docs/HOOKS.md). Use it in place of Option 1 in Claude Code; a hand-written `agent-knowledge` entry in `~/.claude.json` would list the tools twice. Coming from 2.x, run `node scripts/setup.js --host=claude` once: it removes the old command hooks from `settings.json`.
 
+## Dashboard (Codex, Cursor, any browser)
+
+Hosts without the Claude Code pane get a web dashboard: Browse, an entry reader with its links as a graph, Search over entries and past sessions, Sessions and Health (charts, git, Sync now, link analysis). It follows writes from other sessions within seconds, in light and dark, from phone width up.
+
+```bash
+npx agent-knowledge dashboard          # prints http://127.0.0.1:3423/ and opens it
+npx agent-knowledge dashboard --no-open
+```
+
+The dashboard is served by the REST server, so it is up while any agent-knowledge MCP process runs (the one holding the port; when it exits, another takes over). With no agent running, `agent-knowledge dashboard` serves it from its own process until Ctrl+C. `GET /api/overview` names its address as `dashboard_url`. See [docs/DASHBOARD.md](docs/DASHBOARD.md).
+
+**Codex CLI**: add the server to `~/.codex/config.toml` (or a trusted project's `.codex/config.toml`), then open the dashboard beside it:
+
+```toml
+[mcp_servers.agent-knowledge]
+command = "npx"
+args = ["-y", "agent-knowledge"]
+startup_timeout_sec = 30
+```
+
+(`codex mcp add agent-knowledge -- npx -y agent-knowledge` writes the same.) **Claude Desktop, claude.ai, VS Code** and other [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) hosts draw `knowledge`, `knowledge_search` and `knowledge_session` results inline with the same views (`ui://agent-knowledge/app.html`).
+
+![Browse](docs/images/dashboard/browse-light.png)
+
 ## MCP Tools (6)
 
 ### Knowledge Base
@@ -226,12 +250,13 @@ Write-bench harness: `npm run bench:promote` — offline replay with auto-labeli
 
 ## REST API
 
-Loopback only (`127.0.0.1`), JSON only. Every request goes through a guard: a foreign `Host` or any `Origin` header gets 403, a request body must be `application/json`. A `:path` with a slash is sent encoded (`notes%2Fx.md`).
+Loopback only (`127.0.0.1`), JSON only (but the dashboard's own files at `/`). Every request goes through a guard: a foreign `Host` gets 403; an `Origin` header gets 403 unless it is the server's own origin on a call the dashboard makes (reads, delete, sync); a request body must be `application/json`. A `:path` with a slash is sent encoded (`notes%2Fx.md`).
 
 | Method | Endpoint                                     | Caller                      | Description                                                |
 | ------ | -------------------------------------------- | --------------------------- | ---------------------------------------------------------- |
+| GET    | `/`, `/app.js`, `/app.css`                   | browser                     | The web dashboard (strict CSP)                             |
 | GET    | `/health`                                    | pane                        | Status, version, `entries` (curated), `snapshots`          |
-| GET    | `/api/overview`                              | `/knowledge` pane           | `entries`, `snapshots`, curated `categories`, events       |
+| GET    | `/api/overview`                              | pane, dashboard             | Counts, curated `categories`, events, `dashboard_url`      |
 | GET    | `/api/knowledge?category=&tag=`              | pane                        | List entries with their scoring                            |
 | GET    | `/api/knowledge/search?q=&max_results=&mmr=` | pane, mod, opencode plugin  | Search (`mmr`, `skip=sessions`, `min_terms=2`, `prompt`)   |
 | GET    | `/api/knowledge/:path`                       | pane                        | Read one entry (a snapshot: `session_on_machine`)          |
@@ -389,6 +414,7 @@ npm run test:watch    # Watch mode
 npm run lint          # ESLint on src/ and tests/
 npm run typecheck     # tsc --noEmit
 npm run check         # typecheck + lint + format + test
+npm run e2e:web       # build, then Playwright over the web dashboard (scratch KB and port)
 ```
 
 ## Environment Variables
@@ -451,6 +477,7 @@ Project-scoped overrides win over the standard keys. Set either; the scoped form
 - [Ingestion Guide](docs/INGEST.md) — codebase ingestion skill, tree-sitter extraction, incremental updates
 - [Architecture](docs/ARCHITECTURE.md) — source structure, design principles, database schema
 - [Session lifecycle](docs/HOOKS.md) — what the Claude Code plugin does around each session
+- [Dashboard](docs/DASHBOARD.md) — the web dashboard and the MCP Apps widget
 - [Changelog](CHANGELOG.md)
 
 ## License

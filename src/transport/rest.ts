@@ -1,9 +1,9 @@
 // =============================================================================
 // agent-knowledge — REST routes
 //
-// What the /knowledge pane, the hook scripts, the opencode plugin and
-// agent-tasks' KnowledgeBridge call. JSON only; the request guard in
-// rest-server.ts runs before every route.
+// What the /knowledge pane, the web dashboard (served at /, transport/web.ts),
+// the hook scripts, the opencode plugin and agent-tasks' KnowledgeBridge call.
+// JSON only; the request guard in rest-server.ts runs before every route.
 // =============================================================================
 
 import { existsSync } from 'node:fs';
@@ -39,6 +39,7 @@ import {
 import { getConfig } from '../types.js';
 import { getVersion } from '../version.js';
 import { HttpError, json, readBody, Router, type RouteHandler } from './http.js';
+import { WEB_ROUTES } from './web.js';
 
 const CATEGORIES = new Set(['projects', 'people', 'decisions', 'workflows', 'notes']);
 
@@ -399,9 +400,16 @@ function countAll(): Record<string, unknown> {
   return data;
 }
 
-/** GET /api/overview: the counts and the live events, in one cheap call. */
-const overviewRoute: RouteHandler = (_req, res) => {
-  json(res, { ...countAll(), events: recentEvents() });
+/**
+ * GET /api/overview: the counts and the live events, in one cheap call, and where the web
+ * dashboard is (this server's own origin, as the caller reached it).
+ */
+const overviewRoute: RouteHandler = (req, res) => {
+  json(res, {
+    ...countAll(),
+    events: recentEvents(),
+    dashboard_url: `http://${req.headers.host}/`,
+  });
 };
 
 /** DELETE /api/knowledge/:entryPath: the MCP knowledge(action=delete) pipeline. */
@@ -449,7 +457,9 @@ const analysisRoute: RouteHandler = (req, res) => {
 };
 
 export function createRouter(): Router {
-  return new Router()
+  const router = new Router();
+  for (const [path, handler] of WEB_ROUTES) router.route('GET', path, handler);
+  return router
     .route('GET', '/health', healthRoute)
     .route('GET', '/api/knowledge', knowledgeListRoute)
     .route('GET', '/api/knowledge/search', knowledgeSearchRoute)

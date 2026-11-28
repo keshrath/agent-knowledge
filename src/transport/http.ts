@@ -76,10 +76,12 @@ export class Router {
   /** `:name` matches one path segment; a slash inside a value is sent encoded (%2F). */
   route(method: string, path: string, handler: RouteHandler): this {
     const names: string[] = [];
-    const source = path.replace(/:(\w+)/g, (_m, name: string) => {
-      names.push(name);
-      return '([^/]+)';
-    });
+    const source = path
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/:(\w+)/g, (_m, name: string) => {
+        names.push(name);
+        return '([^/]+)';
+      });
     this.routes.push({ method, pattern: new RegExp(`^${source}$`), names, handler });
     return this;
   }

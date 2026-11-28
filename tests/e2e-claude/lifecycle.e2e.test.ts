@@ -145,11 +145,12 @@ describe.skipIf(!E2E)('the session lifecycle in Claude Code', () => {
     let w: World;
     let t: ClaudeTerm;
     beforeAll(async () => {
-      w = await startWorld(LARGE, undefined, SESSION_ROOTS);
-      writeFileSync(
-        join(w.memoryDir, 'identity.md'),
-        '## L0 — IDENTITY\nAlex Example, release engineer on the e2e team.\n',
-      );
+      // On disk before the server starts: it counts what is there, a file added later only
+      // once its counts are due again.
+      const files = {
+        'identity.md': '## L0 — IDENTITY\nAlex Example, release engineer on the e2e team.\n',
+      };
+      w = await startWorld({ ...LARGE, files }, undefined, SESSION_ROOTS);
       t = new ClaudeTerm(w, 160, 50, FULLSCREEN, p.dir);
       await t.start();
     }, 3 * MIN);
@@ -173,7 +174,7 @@ describe.skipIf(!E2E)('the session lifecycle in Claude Code', () => {
       expect(waited).toBeLessThan(2_000);
       // The model is told not to narrate its context: the ingest never done reaches the person
       // as a toast.
-      await t.waitFor(/Not ingested: lifecycle-ws-demo/, 10_000);
+      await t.waitFor(/lifecycle-ws-demo is not ingested yet/, 10_000);
       await t.waitFor(
         /Knowledge — top hits for your first prompt[\s\S]*workflows\/release\.md/,
         3 * MIN,

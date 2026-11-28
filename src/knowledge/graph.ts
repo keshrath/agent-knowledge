@@ -356,10 +356,10 @@ export class KnowledgeGraph {
     return { nodes, edges: resultEdges };
   }
 
-  /**
-   * Get 1-hop connected entries for a given entry path.
-   */
-  getRelated(entry: string): Array<{ path: string; rel_type: string; strength: number }> {
+  /** Each edge of `entry`: the other end, and `out` when `entry` is its source, else `in`. */
+  getRelated(
+    entry: string,
+  ): Array<{ path: string; rel_type: string; strength: number; direction: 'out' | 'in' }> {
     this.init();
     if (!this.db) return [];
 
@@ -371,6 +371,7 @@ export class KnowledgeGraph {
       path: e.source === entry ? e.target : e.source,
       rel_type: e.rel_type,
       strength: e.strength,
+      direction: e.source === entry ? ('out' as const) : ('in' as const),
     }));
   }
 

@@ -13,6 +13,8 @@ import http from 'node:http';
 // under load and would count against the hook timeout. Config is read per call, so the env the
 // hook sets still applies.
 import { startRestServer, type RestServer } from '../src/rest-server.js';
+// @ts-expect-error -- plain ESM build script without type declarations
+import { buildWeb } from '../src/web/build.mjs';
 
 const ENV_KEYS = [
   'HOME',
@@ -129,13 +131,67 @@ describe('request guard', () => {
     expect(JSON.parse(r.body).error).toBe('Forbidden host');
   });
 
-  it('refuses any Origin, a loopback one too', async () => {
-    const r = await raw('GET', '/health', {
-      Host: `127.0.0.1:${server.port}`,
+  it('refuses every Origin but its own, loopback ones too', async () => {
+    const host = `127.0.0.1:${server.port}`;
+    for (const origin of [
+      'https://evil.example',
+      'null',
+      `http://localhost:${server.port}`, // loopback, but not the origin the Host names
+      `http://127.0.0.1:${server.port + 1}`,
+      `https://127.0.0.1:${server.port}`,
+    ]) {
+      const r = await raw('GET', '/api/overview', { Host: host, Origin: origin });
+      expect(r.status, origin).toBe(403);
+      expect(JSON.parse(r.body).error).toBe('Forbidden origin');
+    }
+  });
+
+  it('lets its own origin make the dashboard calls: reads, delete, sync', async () => {
+    const own = { Host: `127.0.0.1:${server.port}`, Origin: `http://127.0.0.1:${server.port}` };
+    expect((await raw('GET', '/api/overview', own)).status).toBe(200);
+    expect((await raw('GET', '/', own)).status).not.toBe(403);
+    expect((await raw('DELETE', '/api/knowledge/notes%2Fnot-there.md', own)).status).toBe(404);
+    expect((await raw('POST', '/api/knowledge/sync', own)).status).not.toBe(403);
+    const viaLocalhost = {
+      Host: `localhost:${server.port}`,
       Origin: `http://localhost:${server.port}`,
-    });
-    expect(r.status).toBe(403);
-    expect(JSON.parse(r.body).error).toBe('Forbidden origin');
+    };
+    expect((await raw('GET', '/api/overview', viaLocalhost)).status).toBe(200);
+  });
+
+  it('refuses its own origin on every other call: no write, no event, no snapshot', async () => {
+    const own = {
+      Host: `127.0.0.1:${server.port}`,
+      Origin: `http://127.0.0.1:${server.port}`,
+      'Content-Type': 'application/json',
+      'Content-Length': '2',
+    };
+    for (const [method, p] of [
+      ['POST', '/api/knowledge'],
+      ['POST', '/api/events'],
+      ['POST', '/api/sessions/sess-rest-1/snapshot'],
+      ['PUT', '/api/knowledge/notes%2Frest-alpha.md'],
+      ['DELETE', '/api/knowledge/notes/rest-alpha.md'],
+    ]) {
+      const r = await raw(method!, p!, own, '{}');
+      expect(r.status, `${method} ${p}`).toBe(403);
+    }
+    expect(fs.existsSync(path.join(memoryDir, 'notes', 'rest-alpha.md'))).toBe(true);
+  });
+
+  it('keeps mutations JSON-only for its own origin too', async () => {
+    const r = await raw(
+      'POST',
+      '/api/knowledge/sync',
+      {
+        Host: `127.0.0.1:${server.port}`,
+        Origin: `http://127.0.0.1:${server.port}`,
+        'Content-Type': 'text/plain',
+        'Content-Length': '2',
+      },
+      'hi',
+    );
+    expect(r.status).toBe(415);
   });
 
   it('refuses a body that is not application/json', async () => {
@@ -301,7 +357,40 @@ describe('sessions', () => {
 describe('routing', () => {
   it('answers 404 for an unknown route and for a known path with another method', async () => {
     expect((await get('/api/nope')).status).toBe(404);
-    expect((await get('/')).status).toBe(404);
+    expect((await get('/index.html')).status).toBe(404);
+    // A dot in a route is a dot, not any character.
+    expect((await get('/appXjs')).status).toBe(404);
     expect((await fetch(`${base}/health`, { method: 'PUT' })).status).toBe(404);
+  });
+});
+
+describe('the web dashboard', () => {
+  beforeAll(async () => {
+    await buildWeb();
+  }, 60_000);
+
+  it('serves the page, its script and its style under a strict CSP', async () => {
+    for (const [p, type] of [
+      ['/', 'text/html'],
+      ['/app.js', 'text/javascript'],
+      ['/app.css', 'text/css'],
+    ] as const) {
+      const res = await get(p);
+      expect(res.status, p).toBe(200);
+      expect(res.headers.get('content-type')).toContain(type);
+      const csp = res.headers.get('content-security-policy')!;
+      expect(csp).toContain("default-src 'none'");
+      expect(csp).toContain("script-src 'self'");
+      expect(csp).not.toContain('unsafe');
+      expect(res.headers.get('x-frame-options')).toBe('DENY');
+    }
+    const html = await (await get('/')).text();
+    expect(html).toMatch(/<script src="app\.js" defer><\/script>/);
+    expect(html).not.toMatch(/<script>|\son\w+=/);
+  });
+
+  it('is named in the overview as this server reached it', async () => {
+    const body = (await (await get('/api/overview')).json()) as { dashboard_url: string };
+    expect(body.dashboard_url).toBe(`http://127.0.0.1:${server.port}/`);
   });
 });
